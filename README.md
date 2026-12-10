@@ -55,9 +55,11 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Audit trail** — every classification stores model, confidence, latency,
   reasons, and the raw output.
 - **Stats endpoint** — auto-reply rate, escalation rate, category mix, latency.
+- **Prometheus metrics** — ingest, auto-reply, escalation, delivery, and DB gauges.
+- **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 60+ tests, ~95% coverage.
+- **Docker + CI included**, 78 tests, ~94% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -129,7 +131,10 @@ Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
 | `GET` | `/replies` | List canned reply templates |
 | `PUT` | `/replies/{category}` | Edit a template or its auto-send switch |
 | `GET` | `/stats` | Auto-reply and escalation metrics |
+| `GET` | `/deliveries` | Inspect outbound delivery attempts |
+| `POST` | `/deliveries/{id}/retry` | Retry a failed delivery |
 | `GET` | `/health` | Database + provider health |
+| `GET` | `/metrics` | Prometheus-style counters and gauges |
 | `GET` | `/docs` | OpenAPI UI |
 
 ### Inbound payload
@@ -249,6 +254,7 @@ All settings are environment variables (see `.env.example`).
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./support.db` | SQLAlchemy URL (SQLite or Postgres) |
+| `AUTO_CREATE_SCHEMA` | `true` | Auto-create tables; disable in production |
 | `PROVIDER` | `heuristic` | `heuristic` or `openai` |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
 | `LLM_API_KEY` | — | Required when `PROVIDER=openai` |
@@ -260,10 +266,17 @@ All settings are environment variables (see `.env.example`).
 | `REPEAT_CONTACT_WINDOW_HOURS` | `24` | Repeat-contact window |
 | `ADMIN_API_KEY` | — | Protects ticket/reply/stats endpoints |
 | `WEBHOOK_SECRET` | — | Protects the inbound webhook |
+| `RATE_LIMIT_PER_MINUTE` | `120` | Per-IP webhook limit; `0` disables |
+| `MAX_REQUEST_BYTES` | `1048576` | Hard request body cap |
 | `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
-| `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` on outbound calls |
+| `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
 | `NOTIFICATION_TIMEOUT_SECONDS` | `5` | Outbound webhook timeout |
+| `DELIVERY_MAX_ATTEMPTS` | `5` | Attempts before dead-lettering |
+| `DELIVERY_POLL_SECONDS` | `15` | Retry worker interval |
+| `DELIVERY_BASE_BACKOFF_SECONDS` | `30` | First retry delay (doubles) |
+| `DELIVERY_WORKER_ENABLED` | `true` | Run the in-process retry loop |
+| `DELIVERY_IMMEDIATE_DISPATCH` | `true` | Attempt delivery during ingest |
 | `BUSINESS_NAME` | `Acme Store` | Used in replies |
 | `BUSINESS_HOURS` | `Monday to Friday, 9:00-17:00` | Used in replies |
 | `SUPPORT_EMAIL` | `support@example.com` | Used in replies |
@@ -318,10 +331,33 @@ customer details to the escalation URL:
 }
 ```
 
-Both calls carry `X-Support-Secret` when `OUTBOUND_WEBHOOK_SECRET` is set.
-Delivery happens **after** the ticket is committed, so a broken integration can
-never lose an inbound message. Failures are logged as warnings; the API still
-returns success. Duplicates are not re-delivered.
+Both calls carry `X-Support-Secret` when `OUTBOUND_WEBHOOK_SECRET` is set, plus
+`X-Support-Signature: sha256=<hmac>` over the raw request body.
+
+Delivery is durable: a row is written to `outbound_deliveries` in the **same
+transaction** as the ticket, then attempted immediately. Failed attempts retry
+with exponential backoff and move to `dead_letter` after
+`DELIVERY_MAX_ATTEMPTS`. Inspect the queue with `GET /deliveries` and retry a
+row with `POST /deliveries/{id}/retry`. Delivery is at-least-once; use the
+`ticket_id` + `type` fields to deduplicate on the receiving side.
+
+---
+
+### Observability
+
+`GET /metrics` exposes counters for ingested tickets, auto-replies, escalations,
+classifier failures, and delivery attempts, plus database-backed gauges for
+ticket and delivery status. It is intentionally unauthenticated like `/health`;
+put it behind your reverse proxy if the instance is public.
+
+```bash
+curl -s http://127.0.0.1:8000/metrics | grep support_
+```
+
+Security headers (`nosniff`, `DENY` framing, no-referrer, no-store) are applied
+to every response. Webhook requests are limited per IP and capped by
+`MAX_REQUEST_BYTES`; oversized bodies get `413`, excess traffic gets `429` with
+`Retry-After`.
 
 ---
 
@@ -378,6 +414,19 @@ failure mode, so CI fails if precision drops below 95%.
 
 Use it whenever you change thresholds, templates, or the classifier prompt.
 
+### Database migrations
+
+Alembic owns the schema in production. `AUTO_CREATE_SCHEMA=true` is kept for
+tests and local demos; set it to `false` once migrations are part of deploy.
+
+```bash
+alembic upgrade head                          # apply
+alembic revision --autogenerate -m "add x"    # create
+```
+
+CI applies the migration to an empty SQLite database and runs `alembic check`
+to catch model/schema drift.
+
 ---
 
 ## Docker
@@ -403,15 +452,21 @@ app/
     classification.py  schema, heuristic classifier, order-ID extraction
     decision.py        deterministic auto-reply policy
     normalize.py       HTML stripping, context building
+    rate_limit.py      sliding-window limiter
     renderer.py        safe template rendering
+  middleware.py      body-size and security-header middleware
+  metrics.py         dependency-free Prometheus registry
   providers/llm.py   OpenAI-compatible classifier
   services/
     pipeline.py      normalize → classify → decide → persist
-    notifier.py      outbound reply + escalation webhooks
+    delivery.py      durable outbound outbox + retries + HMAC
+    evaluation.py    golden-set metrics
     seed.py          default canned replies
     serializers.py   API projections
-  api/               webhook, tickets, replies, stats
-tests/               66 tests, ~95% coverage
+  api/               webhook, tickets, replies, deliveries, stats
+  migrations/        Alembic schema history
+  evals/             golden dataset
+tests/               78 tests, ~94% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -429,7 +484,7 @@ scripts/demo.py      offline demo
   multiple workers under load.
 - **No outbound delivery transport built in.** Replies are recorded and POSTed
   to `OUTBOUND_WEBHOOK_URL`; connecting SMTP or a chat provider lives outside
-  this service. Outbound webhook retries are not implemented yet.
+  this service. Delivery is at-least-once, so receivers must deduplicate.
 - **No rate limiting or queue.** Processing is synchronous per request; add a
   queue only when volume requires it.
 

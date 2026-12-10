@@ -1,4 +1,4 @@
-.PHONY: install run test lint format demo docker eval
+.PHONY: install run test lint format demo docker eval migrate
 
 install:
 	python3 -m venv .venv
@@ -13,9 +13,15 @@ test:
 eval:
 	.venv/bin/python scripts/evaluate.py --min-precision 0.95
 
+migrate:
+	.venv/bin/alembic upgrade head
+
+migration:
+	.venv/bin/alembic revision --autogenerate -m "$(m)"
+
 lint:
-	.venv/bin/ruff check app tests
-	.venv/bin/ruff format --check app tests
+	.venv/bin/ruff check app tests scripts migrations
+	.venv/bin/ruff format --check app tests scripts migrations
 
 format:
 	.venv/bin/ruff format app tests

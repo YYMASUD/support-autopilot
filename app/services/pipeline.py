@@ -16,9 +16,10 @@ from app.core.classification import ClassificationResult, Classifier
 from app.core.decision import Decision, decide
 from app.core.normalize import build_context, normalize_body, summarize_subject
 from app.core.renderer import MissingTemplateData, render
+from app.metrics import metrics
 from app.models import Classification, Message, ReplyTemplate, Ticket, utcnow
 from app.schemas import InboundMessage
-from app.services.notifier import Notifier
+from app.services.delivery import DeliveryService
 from app.services.serializers import latest_classification
 
 logger = logging.getLogger(__name__)
@@ -39,12 +40,12 @@ class SupportPipeline:
         session: Session,
         classifier: Classifier,
         settings: Settings,
-        notifier: Notifier | None = None,
+        delivery: DeliveryService | None = None,
     ):
         self.session = session
         self.classifier = classifier
         self.settings = settings
-        self.notifier = notifier
+        self.delivery = delivery
 
     async def handle_inbound(
         self, payload: InboundMessage, idempotency_key: str | None = None
@@ -170,7 +171,18 @@ class SupportPipeline:
             )
         )
 
+        if self.delivery is not None:
+            if reply_body is not None:
+                self.delivery.enqueue_reply(self.session, ticket, reply_body)
+            elif ticket.status == c.STATUS_NEEDS_HUMAN:
+                self.delivery.enqueue_escalation(self.session, ticket)
+
         self.session.commit()
+        metrics.inc("support_tickets_ingested_total")
+        if reply_body is not None:
+            metrics.inc("support_auto_replies_total")
+        else:
+            metrics.inc("support_escalations_total")
         logger.info(
             "Ticket %s category=%s status=%s confidence=%.2f reasons=%s",
             ticket.public_id,
@@ -179,24 +191,19 @@ class SupportPipeline:
             result.confidence,
             decision.reasons,
         )
-        await self._notify(ticket, reply_body)
+
+        if self.delivery is not None and self.settings.delivery_immediate_dispatch:
+            try:
+                await self.delivery.dispatch_due(limit=5)
+            except Exception:
+                # The outbox row is committed; the background worker will retry.
+                logger.exception("Immediate delivery dispatch failed")
+
         return InboundResult(
             ticket=ticket,
             classification=latest_classification(self.session, ticket.id),
             duplicate=False,
         )
-
-    async def _notify(self, ticket: Ticket, reply_body: str | None) -> None:
-        if self.notifier is None:
-            return
-        try:
-            if reply_body is not None:
-                await self.notifier.send_reply(ticket, reply_body)
-            elif ticket.status == c.STATUS_NEEDS_HUMAN:
-                await self.notifier.notify_escalation(ticket)
-        except Exception:
-            # Notification must never break ingestion.
-            logger.exception("Notification failed ticket=%s", ticket.public_id)
 
     async def _classify(
         self, text: str, payload: InboundMessage
@@ -211,6 +218,7 @@ class SupportPipeline:
         except Exception as exc:
             # Fail closed: an unreachable or confused model must never auto-reply.
             logger.exception("Classification failed; escalating")
+            metrics.inc("support_classifier_errors_total")
             result = ClassificationResult(
                 category=c.OTHER,
                 confidence=0.0,

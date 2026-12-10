@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import SlidingWindowLimiter
 from app.services.pipeline import SupportPipeline
 
 
@@ -22,7 +23,7 @@ def get_pipeline(request: Request, session: Session = Depends(get_session)) -> S
         session=session,
         classifier=request.app.state.classifier,
         settings=request.app.state.settings,
-        notifier=request.app.state.notifier,
+        delivery=request.app.state.delivery,
     )
 
 
@@ -46,4 +47,15 @@ def verify_webhook(request: Request, x_webhook_secret: str | None = Header(defau
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or missing webhook secret",
+        )
+
+
+def rate_limit_webhook(request: Request) -> None:
+    limiter: SlidingWindowLimiter = request.app.state.rate_limiter
+    client_host = request.client.host if request.client else "unknown"
+    if not limiter.allow(client_host):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="rate limit exceeded",
+            headers={"Retry-After": "60"},
         )

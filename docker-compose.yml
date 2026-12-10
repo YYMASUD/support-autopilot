@@ -6,6 +6,7 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: sqlite:////data/support.db
+      AUTO_CREATE_SCHEMA: "false"
       PROVIDER: ${PROVIDER:-heuristic}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_API_KEY: ${LLM_API_KEY:-}

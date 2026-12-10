@@ -17,6 +17,7 @@ def settings(tmp_path) -> Settings:
         provider="heuristic",
         admin_api_key=ADMIN_KEY,
         log_level="WARNING",
+        delivery_worker_enabled=False,
     )
 
 

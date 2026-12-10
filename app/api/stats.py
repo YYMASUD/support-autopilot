@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app import constants as c
 from app.api.deps import get_session, require_admin
-from app.models import Classification, Ticket, utcnow
+from app.models import Classification, OutboundDelivery, Ticket, utcnow
 
 router = APIRouter(tags=["stats"], dependencies=[Depends(require_admin)])
 
@@ -31,6 +31,13 @@ def stats(session: Session = Depends(get_session)) -> dict:
     )
     avg_confidence = session.scalar(select(func.avg(Classification.confidence)))
     avg_latency = session.scalar(select(func.avg(Classification.latency_ms)))
+    deliveries_by_status = dict(
+        session.execute(
+            select(OutboundDelivery.status, func.count(OutboundDelivery.id)).group_by(
+                OutboundDelivery.status
+            )
+        ).all()
+    )
 
     auto_replied = by_status.get(c.STATUS_AUTO_REPLIED, 0)
     needs_human = by_status.get(c.STATUS_NEEDS_HUMAN, 0)
@@ -46,4 +53,5 @@ def stats(session: Session = Depends(get_session)) -> dict:
         "escalation_rate": round(needs_human / total, 3) if total else 0.0,
         "avg_confidence": round(float(avg_confidence or 0), 3),
         "avg_classification_ms": round(float(avg_latency or 0), 2),
+        "deliveries": deliveries_by_status,
     }

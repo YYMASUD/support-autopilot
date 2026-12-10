@@ -112,3 +112,24 @@ class ReplyTemplateUpdate(BaseModel):
     body_template: str = Field(min_length=1, max_length=10000)
     auto_send: bool | None = None
     active: bool | None = None
+
+
+class DeliveryOut(BaseModel):
+    id: int
+    ticket_public_id: str
+    kind: str
+    status: str
+    attempts: int
+    max_attempts: int
+    next_attempt_at: datetime
+    last_error: str | None
+    response_status: int | None
+    created_at: datetime
+    delivered_at: datetime | None
+
+
+class DeliveryList(BaseModel):
+    items: list[DeliveryOut]
+    total: int
+    limit: int
+    offset: int

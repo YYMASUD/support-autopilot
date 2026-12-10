@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Classification, Message, Ticket
+from app.models import Classification, Message, OutboundDelivery, Ticket
 
 PUBLIC_TICKET_FIELDS = (
     "public_id",
@@ -94,3 +94,19 @@ def ticket_to_detail(session: Session, ticket: Ticket) -> dict:
     ]
     payload["classification"] = classification_to_dict(classification) if classification else None
     return payload
+
+
+def delivery_to_dict(delivery: OutboundDelivery) -> dict:
+    return {
+        "id": delivery.id,
+        "ticket_public_id": delivery.ticket.public_id,
+        "kind": delivery.kind,
+        "status": delivery.status,
+        "attempts": delivery.attempts,
+        "max_attempts": delivery.max_attempts,
+        "next_attempt_at": delivery.next_attempt_at,
+        "last_error": delivery.last_error,
+        "response_status": delivery.response_status,
+        "created_at": delivery.created_at,
+        "delivered_at": delivery.delivered_at,
+    }

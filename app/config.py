@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./support.db"
     log_level: str = "INFO"
+    auto_create_schema: bool = True
 
     # --- Classification provider -------------------------------------------------
     provider: Literal["heuristic", "openai"] = "heuristic"
@@ -40,12 +41,19 @@ class Settings(BaseSettings):
     # --- Access control -----------------------------------------------------------
     admin_api_key: str | None = None
     webhook_secret: str | None = None
+    rate_limit_per_minute: int = 120
+    max_request_bytes: int = 1_048_576
 
     # --- Outbound integrations ----------------------------------------------------
     outbound_webhook_url: str | None = None
     escalation_webhook_url: str | None = None
     outbound_webhook_secret: str | None = None
     notification_timeout_seconds: float = 5.0
+    delivery_max_attempts: int = 5
+    delivery_poll_seconds: float = 15.0
+    delivery_base_backoff_seconds: float = 30.0
+    delivery_worker_enabled: bool = True
+    delivery_immediate_dispatch: bool = True
 
     # --- Reply copy ---------------------------------------------------------------
     business_name: str = "Acme Store"

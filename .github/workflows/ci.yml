@@ -25,11 +25,53 @@ jobs:
 
       - name: Lint
         run: |
-          ruff check app tests
-          ruff format --check app tests
+          ruff check app tests scripts migrations
+          ruff format --check app tests scripts migrations
 
       - name: Test
         run: pytest -q --cov=app --cov-report=term-missing
 
       - name: Evaluate auto-reply safety
         run: python scripts/evaluate.py --min-precision 0.95
+
+      - name: Verify migrations
+        run: |
+          export DATABASE_URL=sqlite:///./ci-migration.db
+          alembic upgrade head
+          alembic check
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: support
+          POSTGRES_PASSWORD: support
+          POSTGRES_DB: support_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev,postgres]"
+
+      - name: Migrate and test PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://support:support@localhost:5432/support_test
+          TEST_POSTGRES_URL: postgresql+psycopg://support:support@localhost:5432/support_test
+        run: |
+          alembic upgrade head
+          pytest -q tests/test_postgres.py
