@@ -1,0 +1,377 @@
+# Support Autopilot
+
+**A small, safety-first customer support auto-responder.** It reads incoming
+messages, classifies them, replies instantly to simple questions with
+pre-written answers, and escalates anything risky to a human — with the reason
+attached.
+
+Built for small shops, freelancers, and small SaaS support inboxes that do not
+want a full helpdesk suite.
+
+[![CI](https://github.com/YYMASUD/support-autopilot/actions/workflows/ci.yml/badge.svg)](https://github.com/YYMASUD/support-autopilot/actions/workflows/ci.yml)
+
+---
+
+## The core idea
+
+The classifier is allowed to be wrong. It is **never** allowed to decide that a
+reply may be sent.
+
+```
+customer message
+      │
+      ▼
+ normalize  →  classify  →  deterministic policy  →  reply or escalate
+                                  │
+                    ┌─────────────┴─────────────┐
+                    ▼                           ▼
+             auto-reply (safe)            needs_human + reasons
+```
+
+The LLM only proposes `{category, confidence, urgency, sentiment, order_id}`.
+A small, fully unit-tested rules engine checks the proposal against hard policy:
+category allowlist, confidence threshold, urgency, sentiment, prompt-injection
+signals, required details, repeat contacts, and template availability. If any
+check fails, the ticket is saved and escalated instead of answered.
+
+This is what makes it safe for a shop: **replies are fixed templates, never
+model-generated prose.** The model cannot invent a refund policy.
+
+---
+
+## Features
+
+- **Channel-agnostic webhook** — wire it to a form, email parser, or chat widget.
+- **Pluggable classifier** — offline keyword fallback by default, or any
+  OpenAI-compatible LLM (OpenAI, Ollama, vLLM, …).
+- **Deterministic escalation policy** — low confidence, urgency, anger, billing,
+  refunds, account access, prompt injection, missing order IDs, repeat contacts.
+- **Editable canned replies** — stored in the database with `{{placeholders}}`.
+- **Idempotent ingestion** — `X-Idempotency-Key` or content hashing prevents
+  double replies.
+- **Human queue API** — list escalated tickets, read the history, reply, close.
+- **Audit trail** — every classification stores model, confidence, latency,
+  reasons, and the raw output.
+- **Stats endpoint** — auto-reply rate, escalation rate, category mix, latency.
+- **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
+- **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
+- **Docker + CI included**, 60+ tests, ~95% coverage.
+
+---
+
+## Quickstart
+
+```bash
+git clone https://github.com/YYMASUD/support-autopilot.git
+cd support-autopilot
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+cp .env.example .env
+.venv/bin/uvicorn app.main:app --reload
+```
+
+Open <http://127.0.0.1:8000/docs> for the interactive API.
+
+### Send a message the bot can handle
+
+```bash
+curl -s http://127.0.0.1:8000/webhooks/inbound \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "customer_name": "Sam",
+    "customer_email": "sam@example.com",
+    "body": "Hi, where is my order? It still has not arrived. Order number 12345."
+  }' | python -m json.tool
+```
+
+The ticket is stored as `auto_replied`, and `messages[1]` contains the rendered
+reply with the order number filled in.
+
+### Send a message that must be escalated
+
+```bash
+curl -s http://127.0.0.1:8000/webhooks/inbound \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "customer_email": "alex@example.com",
+    "body": "I was charged twice and I want a refund. This is unacceptable and urgent."
+  }' | python -m json.tool
+```
+
+Expect `"status": "needs_human"`, `"priority": "high"`, and reasons such as
+`category_requires_human`, `urgent_message`, `negative_sentiment`.
+
+### Try the guided demo
+
+```bash
+.venv/bin/python scripts/demo.py
+```
+
+Runs several sample messages through an isolated in-memory database and prints
+the decision, reasons, and reply for each.
+
+---
+
+## API
+
+Admin endpoints require `X-API-Key` when `ADMIN_API_KEY` is configured.
+Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/webhooks/inbound` | Ingest a customer message |
+| `GET` | `/tickets` | List tickets (`status`, `category`, `limit`, `offset`) |
+| `GET` | `/tickets/{public_id}` | Full history + classification |
+| `POST` | `/tickets/{public_id}/reply` | Send a human reply |
+| `PATCH` | `/tickets/{public_id}` | Change status / category / priority |
+| `GET` | `/replies` | List canned reply templates |
+| `PUT` | `/replies/{category}` | Edit a template or its auto-send switch |
+| `GET` | `/stats` | Auto-reply and escalation metrics |
+| `GET` | `/health` | Database + provider health |
+| `GET` | `/docs` | OpenAPI UI |
+
+### Inbound payload
+
+```json
+{
+  "channel": "webhook",
+  "external_id": "mail-42",
+  "customer_email": "sam@example.com",
+  "customer_name": "Sam",
+  "subject": "Where is my order?",
+  "body": "Order number 12345 still has not arrived.",
+  "metadata": {}
+}
+```
+
+Send `X-Idempotency-Key` for exact retry safety. Without it, identical
+`channel + email + name + body` content is deduplicated.
+
+Response `201` for a new ticket, `200` with `"duplicate": true` for a replay.
+
+### Example ticket detail (abridged)
+
+```json
+{
+  "ticket": {
+    "public_id": "3f1c…",
+    "status": "auto_replied",
+    "category": "order_status",
+    "priority": "normal",
+    "escalation_reasons": [],
+    "messages": [
+      {"direction": "in", "author": "customer", "body": "Where is my order 12345?"},
+      {"direction": "out", "author": "bot", "body": "Hi Sam, … order 12345 …"}
+    ],
+    "classification": {
+      "category": "order_status",
+      "confidence": 0.84,
+      "urgency": "normal",
+      "sentiment": 0.0,
+      "needs_human": false,
+      "model": "heuristic",
+      "reasons": []
+    }
+  },
+  "duplicate": false
+}
+```
+
+---
+
+## Categories and policy
+
+| Category | Auto-reply | Notes |
+| --- | --- | --- |
+| `order_status` | ✅ | Requires an extracted order ID |
+| `shipping_info` | ✅ | Generic shipping timings |
+| `product_question` | ✅ | Stock/size/material questions |
+| `returns_refunds` | ❌ | Always human |
+| `billing_payment` | ❌ | Always human, high priority |
+| `account_access` | ❌ | Always human (security) |
+| `complaint` | ❌ | Always human, high priority |
+| `other` | ❌ | Fallback |
+
+A reply is sent only when **all** of these hold: the category is in the
+allowlist, the template is active with `auto_send=true`, confidence is at least
+`CONFIDENCE_THRESHOLD`, urgency is not high, sentiment is above the negative
+threshold, no injection signal is present, the message length is sane, required
+details (`order_id`) are present, the customer has not contacted repeatedly in
+the window, and every template placeholder can be filled.
+
+### Escalation reasons
+
+`no_active_template`, `template_auto_send_disabled`, `category_requires_human`,
+`low_confidence`, `urgent_message`, `negative_sentiment`,
+`classifier_escalation`, `prompt_injection_suspected`, `message_too_short`,
+`message_too_long`, `missing_order_id`, `missing_template_data`, `repeat_contact`.
+
+---
+
+## Using an LLM classifier
+
+The default `PROVIDER=heuristic` needs no network or API key, which keeps tests
+and local demos fast and deterministic. For real language coverage, point the
+service at any OpenAI-compatible chat-completions endpoint:
+
+```bash
+PROVIDER=openai
+LLM_API_KEY=sk-...
+LLM_MODEL=gpt-4o-mini
+LLM_BASE_URL=https://api.openai.com/v1
+```
+
+Local Ollama example:
+
+```bash
+PROVIDER=openai
+LLM_API_KEY=ollama
+LLM_MODEL=llama3.1
+LLM_BASE_URL=http://localhost:11434/v1
+```
+
+The classifier returns strict JSON, retries transient failures, tolerates servers
+without `response_format`, and **fails closed**: if the model is unreachable or
+returns garbage, the ticket is escalated with `classifier_escalation`.
+
+> The system prompt explicitly treats customer text as untrusted data, and the
+> policy engine independently detects injection patterns. Even a successful
+> injection cannot cause a refund — at worst it can only trigger an escalation.
+
+---
+
+## Configuration
+
+All settings are environment variables (see `.env.example`).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./support.db` | SQLAlchemy URL (SQLite or Postgres) |
+| `PROVIDER` | `heuristic` | `heuristic` or `openai` |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
+| `LLM_API_KEY` | — | Required when `PROVIDER=openai` |
+| `LLM_MODEL` | `gpt-4o-mini` | Chat model |
+| `CONFIDENCE_THRESHOLD` | `0.75` | Minimum confidence to auto-reply |
+| `NEGATIVE_SENTIMENT_THRESHOLD` | `-0.5` | Escalate at or below this |
+| `MAX_MESSAGE_CHARS` | `4000` | Longer messages escalate |
+| `REPEAT_CONTACT_LIMIT` | `3` | Contacts per window before escalation |
+| `REPEAT_CONTACT_WINDOW_HOURS` | `24` | Repeat-contact window |
+| `ADMIN_API_KEY` | — | Protects ticket/reply/stats endpoints |
+| `WEBHOOK_SECRET` | — | Protects the inbound webhook |
+| `BUSINESS_NAME` | `Acme Store` | Used in replies |
+| `BUSINESS_HOURS` | `Monday to Friday, 9:00-17:00` | Used in replies |
+| `SUPPORT_EMAIL` | `support@example.com` | Used in replies |
+
+To use Postgres:
+
+```bash
+DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/support
+pip install "psycopg[binary]"
+```
+
+---
+
+## Reply templates
+
+Templates live in the `reply_templates` table and are seeded on first start.
+Edit them through the API without a redeploy:
+
+```bash
+curl -X PUT http://127.0.0.1:8000/replies/order_status \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Key: dev-admin-key' \
+  -d '{
+    "body_template": "Hi {{customer_name}}, we are checking order {{order_id}} and will update you today.",
+    "auto_send": true,
+    "active": true
+  }'
+```
+
+Placeholders: `{{customer_name}}`, `{{order_id}}`, `{{business_name}}`,
+`{{business_hours}}`, `{{support_email}}`, `{{category}}`, `{{subject}}`.
+If a template needs a value that is not available, the ticket is escalated
+rather than sending a half-filled message.
+
+---
+
+## Tests
+
+```bash
+.venv/bin/pytest -q --cov=app --cov-report=term-missing
+```
+
+The suite covers the decision table, renderer, heuristic classifier, LLM
+provider (mocked HTTP), and the full HTTP flow: auto-reply, escalation,
+idempotency, auth, human replies, template editing, stats, and fail-closed
+behavior. No network or API key is required.
+
+```bash
+.venv/bin/ruff check app tests
+.venv/bin/ruff format --check app tests
+```
+
+---
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+The compose file mounts a named volume at `/data` for SQLite persistence and
+reads `ADMIN_API_KEY` / `WEBHOOK_SECRET` from the environment.
+
+---
+
+## Project layout
+
+```
+app/
+  main.py            app factory, lifespan, health
+  config.py          pydantic-settings configuration
+  models.py          tickets, messages, classifications, reply templates
+  schemas.py         request/response models
+  core/
+    classification.py  schema, heuristic classifier, order-ID extraction
+    decision.py        deterministic auto-reply policy
+    normalize.py       HTML stripping, context building
+    renderer.py        safe template rendering
+  providers/llm.py   OpenAI-compatible classifier
+  services/
+    pipeline.py      normalize → classify → decide → persist
+    seed.py          default canned replies
+    serializers.py   API projections
+  api/               webhook, tickets, replies, stats
+tests/               62 tests, ~95% coverage
+scripts/demo.py      offline demo
+```
+
+---
+
+## Design notes and limits
+
+- **Fixed replies, not generated replies.** This is deliberate for v1. If you
+  later add generated wording, keep the decision layer and a human-approval path.
+- **Heuristic mode is a fallback, not a replacement for an LLM.** It is
+  keyword-based and English-centric; use `PROVIDER=openai` for real traffic.
+- **Content deduplication** treats identical anonymous messages as duplicates.
+  Always send `X-Idempotency-Key` from your integration.
+- **SQLite** is fine for a single small shop. Move to Postgres before running
+  multiple workers under load.
+- **No outbound delivery yet.** The service records the reply and exposes it via
+  the API/webhook response; connecting SMTP or a chat provider is the next step.
+- **No rate limiting or queue.** Processing is synchronous per request; add a
+  queue only when volume requires it.
+
+## Roadmap
+
+- Email/IMAP poller and Gmail adapter
+- Slack/Telegram alerts for escalations
+- Minimal agent inbox UI
+- Postgres + background queue (Redis/RQ)
+- Multilingual replies and language-aware templates
+- Learning from human corrections
+
+## License
+
+MIT — see [LICENSE](LICENSE).

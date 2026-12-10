@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration, read from environment variables or a .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "Support Autopilot"
+    environment: str = "development"
+    database_url: str = "sqlite:///./support.db"
+    log_level: str = "INFO"
+
+    # --- Classification provider -------------------------------------------------
+    provider: Literal["heuristic", "openai"] = "heuristic"
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str | None = None
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 20.0
+    llm_max_retries: int = 1
+
+    # --- Decision policy ----------------------------------------------------------
+    confidence_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    negative_sentiment_threshold: float = Field(default=-0.5, ge=-1.0, le=1.0)
+    max_message_chars: int = 4000
+    repeat_contact_window_hours: int = 24
+    repeat_contact_limit: int = 3
+
+    # --- Access control -----------------------------------------------------------
+    admin_api_key: str | None = None
+    webhook_secret: str | None = None
+
+    # --- Reply copy ---------------------------------------------------------------
+    business_name: str = "Acme Store"
+    business_hours: str = "Monday to Friday, 9:00-17:00"
+    support_email: str = "support@example.com"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

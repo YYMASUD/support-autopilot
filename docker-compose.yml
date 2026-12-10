@@ -1,0 +1,23 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: sqlite:////data/support.db
+      PROVIDER: ${PROVIDER:-heuristic}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      BUSINESS_NAME: ${BUSINESS_NAME:-Acme Store}
+      BUSINESS_HOURS: ${BUSINESS_HOURS:-Monday to Friday, 9:00-17:00}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@example.com}
+    volumes:
+      - support-data:/data
+    restart: unless-stopped
+
+volumes:
+  support-data:
