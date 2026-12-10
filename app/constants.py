@@ -27,6 +27,8 @@ DELIVERY_STATUSES = (DELIVERY_PENDING, DELIVERY_DELIVERED, DELIVERY_DEAD_LETTER)
 
 DELIVERY_TRANSPORT_WEBHOOK = "webhook"
 DELIVERY_TRANSPORT_SMTP = "smtp"
+DELIVERY_TRANSPORT_SLACK = "slack"
+DELIVERY_TRANSPORT_TELEGRAM = "telegram"
 
 # --- Categories ---------------------------------------------------------------
 ORDER_STATUS = "order_status"

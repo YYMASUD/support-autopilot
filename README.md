@@ -56,6 +56,8 @@ model-generated prose.** The model cannot invent a refund policy.
   and post escalations to Slack, a queue, or an on-call tool.
 - **Email channel** — IMAP polling, SMTP replies, threaded conversations,
   loop prevention, and attachment-safe parsing.
+- **Slack/Telegram alerts** — rich escalation cards with a direct inbox link and
+  the same retry/outbox guarantees.
 - **Real order status** — optional lookup endpoint enriches or blocks
   “where is my order?” replies; the bot never guesses.
 - **Knowledge base** — grounded FAQ answers for shipping and product questions,
@@ -67,7 +69,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 118 tests, ~88% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 120 tests, ~88% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -322,6 +324,10 @@ All settings are environment variables (see `.env.example`).
 | `ORDER_LOOKUP_TOKEN` | — | Bearer token for lookup |
 | `KNOWLEDGE_ENABLED` | `true` | Enable article retrieval |
 | `KNOWLEDGE_MIN_SCORE` | `0.5` | Minimum match score for auto-replies |
+| `SLACK_WEBHOOK_URL` | — | Slack incoming webhook for escalations |
+| `TELEGRAM_BOT_TOKEN` | — | Telegram bot token |
+| `TELEGRAM_CHAT_ID` | — | Telegram chat/group ID |
+| `PUBLIC_BASE_URL` | — | Used to build ticket links in alerts |
 | `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
 | `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
@@ -548,6 +554,27 @@ to every response. Webhook requests are limited per IP and capped by
 
 ---
 
+## Slack and Telegram alerts
+
+Escalations can fan out to a Slack channel and a Telegram chat in addition to
+the generic `ESCALATION_WEBHOOK_URL`:
+
+```bash
+PUBLIC_BASE_URL=https://support.shop.example
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
+TELEGRAM_BOT_TOKEN=123456:ABC...
+TELEGRAM_CHAT_ID=-1001234567890
+```
+
+- Slack receives a Block Kit card with priority, category, customer, policy
+  reasons, and an **Open in inbox** button.
+- Telegram receives an HTML message with the same details and an inbox link.
+- Each destination is a separate row in `outbound_deliveries`, so retries,
+  backoff, dead-lettering, and `/deliveries` inspection work identically.
+- Auto-replies never trigger chat alerts; only escalations do.
+
+---
+
 ## Reply templates
 
 Templates live in the `reply_templates` table and are seeded on first start.
@@ -667,7 +694,7 @@ app/
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               118 tests, ~88% coverage
+tests/               120 tests, ~88% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -692,7 +719,6 @@ scripts/demo.py      offline demo
 ## Roadmap
 
 - Gmail/Microsoft Graph OAuth adapters
-- Slack/Telegram alerts for escalations
 - Postgres + background queue (Redis/RQ)
 - Multilingual replies and language-aware templates
 - Learning from human corrections

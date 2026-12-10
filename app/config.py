@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     # --- Knowledge base -------------------------------------------------------------
     knowledge_enabled: bool = True
     knowledge_min_score: float = 0.5
+
+    # --- Escalation chat alerts -------------------------------------------------------
+    slack_webhook_url: str | None = None
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+    public_base_url: str | None = None
     # --- Outbound integrations ----------------------------------------------------
     outbound_webhook_url: str | None = None
     escalation_webhook_url: str | None = None

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import html
 import json
 import logging
 from datetime import timedelta
@@ -106,13 +107,38 @@ class DeliveryService:
         )
 
     def enqueue_escalation(self, session: Session, ticket: Ticket) -> OutboundDelivery | None:
-        return self._enqueue(
+        payload = self.escalation_payload(ticket)
+        if self.settings.public_base_url:
+            payload["ticket_url"] = (
+                f"{self.settings.public_base_url.rstrip('/')}/ui/tickets/{ticket.public_id}"
+            )
+
+        first = self._enqueue(
             session,
             ticket,
             kind="escalation",
             url=self.settings.escalation_webhook_url,
-            payload=self.escalation_payload(ticket),
+            payload=payload,
         )
+        if self.settings.slack_webhook_url:
+            self._enqueue(
+                session,
+                ticket,
+                kind="escalation",
+                url=self.settings.slack_webhook_url,
+                payload=payload,
+                transport=c.DELIVERY_TRANSPORT_SLACK,
+            )
+        if self.settings.telegram_bot_token and self.settings.telegram_chat_id:
+            self._enqueue(
+                session,
+                ticket,
+                kind="escalation",
+                url="telegram",
+                payload={**payload, "chat_id": self.settings.telegram_chat_id},
+                transport=c.DELIVERY_TRANSPORT_TELEGRAM,
+            )
+        return first
 
     def enqueue_agent_reply(
         self, session: Session, ticket: Ticket, body: str, author: str
@@ -193,12 +219,14 @@ class DeliveryService:
         kind: str,
         url: str | None,
         payload: dict,
+        transport: str = c.DELIVERY_TRANSPORT_WEBHOOK,
     ) -> OutboundDelivery | None:
         if not url:
             return None
         delivery = OutboundDelivery(
             ticket_id=ticket.id,
             kind=kind,
+            transport=transport,
             url=url,
             payload=payload,
             status=c.DELIVERY_PENDING,
@@ -242,6 +270,10 @@ class DeliveryService:
                     raise RuntimeError("SMTP sender is not configured")
                 code = await asyncio.to_thread(self.email_sender.send, delivery.payload)
                 delivery.response_status = code
+            elif delivery.transport == c.DELIVERY_TRANSPORT_SLACK:
+                await self._send_slack(delivery)
+            elif delivery.transport == c.DELIVERY_TRANSPORT_TELEGRAM:
+                await self._send_telegram(delivery)
             else:
                 await self._send_webhook(delivery)
         except Exception as exc:
@@ -299,6 +331,27 @@ class DeliveryService:
         delivery.response_status = response.status_code
         response.raise_for_status()
 
+    async def _send_slack(self, delivery: OutboundDelivery) -> None:
+        response = await self._client.post(delivery.url, json=_slack_message(delivery.payload))
+        delivery.response_status = response.status_code
+        response.raise_for_status()
+
+    async def _send_telegram(self, delivery: OutboundDelivery) -> None:
+        token = self.settings.telegram_bot_token
+        if not token:
+            raise RuntimeError("Telegram bot token is not configured")
+        response = await self._client.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={
+                "chat_id": delivery.payload.get("chat_id"),
+                "text": _telegram_message(delivery.payload),
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+        )
+        delivery.response_status = response.status_code
+        response.raise_for_status()
+
 
 def _error_label(exc: Exception, status_code: int | None) -> str:
     # Never store exception text or URLs: they may contain webhook secrets.
@@ -306,6 +359,78 @@ def _error_label(exc: Exception, status_code: int | None) -> str:
     if status_code is not None:
         label += f" (HTTP {status_code})"
     return label
+
+
+def _slack_escape(value) -> str:
+    return str(value or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _slack_message(payload: dict) -> dict:
+    subject = _slack_escape(payload.get("subject") or "(no subject)")
+    reasons = ", ".join(f"`{_slack_escape(reason)}`" for reason in payload.get("reasons") or [])
+    fields = [
+        {"type": "mrkdwn", "text": f"*Priority*\n{_slack_escape(payload.get('priority'))}"},
+        {
+            "type": "mrkdwn",
+            "text": f"*Category*\n{_slack_escape(payload.get('category'))}",
+        },
+        {
+            "type": "mrkdwn",
+            "text": f"*Customer*\n{_slack_escape(payload.get('customer_email') or 'anonymous')}",
+        },
+        {"type": "mrkdwn", "text": f"*Channel*\n{_slack_escape(payload.get('channel'))}"},
+    ]
+    blocks: list[dict] = [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": "New support escalation"},
+        },
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": f"*{subject}*"},
+        },
+        {"type": "section", "fields": fields},
+    ]
+    if reasons:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*Reasons*\n{reasons}"},
+            }
+        )
+    if payload.get("ticket_url"):
+        blocks.append(
+            {
+                "type": "actions",
+                "elements": [
+                    {
+                        "type": "button",
+                        "text": {"type": "plain_text", "text": "Open in inbox"},
+                        "url": payload["ticket_url"],
+                        "style": "primary",
+                    }
+                ],
+            }
+        )
+    return {"text": f"New escalation: {subject}", "blocks": blocks}
+
+
+def _telegram_message(payload: dict) -> str:
+    lines = [
+        "<b>New support escalation</b>",
+        f"<b>Subject:</b> {html.escape(str(payload.get('subject') or '(no subject)'))}",
+        f"<b>Priority:</b> {html.escape(str(payload.get('priority') or ''))}",
+        f"<b>Category:</b> {html.escape(str(payload.get('category') or ''))}",
+        f"<b>Customer:</b> {html.escape(str(payload.get('customer_email') or 'anonymous'))}",
+    ]
+    reasons = payload.get("reasons") or []
+    if reasons:
+        lines.append("<b>Reasons:</b> " + ", ".join(html.escape(str(reason)) for reason in reasons))
+    if payload.get("ticket_url"):
+        lines.append(
+            f'<a href="{html.escape(str(payload["ticket_url"]), quote=True)}">Open in inbox</a>'
+        )
+    return "\n".join(lines)
 
 
 async def delivery_worker(service: DeliveryService, poll_seconds: float) -> None:
