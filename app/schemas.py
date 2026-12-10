@@ -155,3 +155,14 @@ class ArticleUpsert(BaseModel):
     body: str = Field(min_length=1, max_length=20000)
     tags: str = Field(default="", max_length=255)
     active: bool = True
+
+
+class CorrectionOut(BaseModel):
+    id: int
+    ticket_public_id: str
+    original_category: str
+    corrected_category: str
+    corrected_auto_reply: bool | None
+    note: str | None
+    corrected_by: str
+    created_at: datetime

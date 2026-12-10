@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import constants as c
 from app.models import Classification, CsatResponse, OutboundDelivery, Ticket, utcnow
+from app.services.corrections import correction_stats
 
 
 def build_stats(session: Session) -> dict:
@@ -63,4 +64,5 @@ def build_stats(session: Session) -> dict:
             "response_rate": round(csat_responses / csat_sent, 3) if csat_sent else 0.0,
             "avg_score": round(float(csat_average), 2) if csat_average is not None else 0.0,
         },
+        "corrections": correction_stats(session),
     }

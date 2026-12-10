@@ -77,6 +77,25 @@ def test_metric_edge_cases():
     assert metrics["false_auto_reply_rate"] == 0.0
 
 
+def test_unlabeled_cases_only_affect_category_accuracy():
+    unlabeled = EvaluationRow(
+        case=GoldenCase("sample", "order_status", None),
+        predicted_category="shipping_info",
+        confidence=0.9,
+        predicted_auto_reply=True,
+        reasons=(),
+    )
+    labeled = row("order_status", True, "order_status", True)
+    metrics = compute_metrics([unlabeled, labeled])
+
+    assert metrics["total"] == 2
+    assert metrics["auto_labeled"] == 1
+    assert metrics["category_accuracy"] == 0.5
+    assert metrics["auto_reply_precision"] == 1.0
+    assert metrics["auto_reply_recall"] == 1.0
+    assert metrics["true_positive"] == 1
+
+
 def test_heuristic_classifier_meets_safety_baseline():
     settings = Settings(_env_file=None, provider="heuristic", log_level="ERROR")
     cases = load_cases(DATASET)

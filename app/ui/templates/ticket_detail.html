@@ -120,6 +120,18 @@
             {% endfor %}
           </select>
         </label>
+        <label>
+          <span>Why the change? (optional)</span>
+          <input type="text" name="note" maxlength="1000" placeholder="So the eval set learns from it">
+        </label>
+        <label>
+          <span>Learning label</span>
+          <select name="corrected_auto_reply">
+            <option value="">Not specified</option>
+            <option value="yes">Bot should have auto-replied</option>
+            <option value="no">Bot should have escalated</option>
+          </select>
+        </label>
         <button class="button button-secondary" type="submit">Save changes</button>
       </form>
     </section>
@@ -140,6 +152,28 @@
         {% endif %}
       {% else %}
         <p class="muted">A rating survey is created when this ticket is closed.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2>Corrections</h2>
+      {% if corrections %}
+        <ul class="correction-list">
+          {% for item in corrections %}
+            <li>
+              <span class="badge badge-neutral">{{ item.original_category|category_label }} → {{ item.corrected_category|category_label }}</span>
+              <span class="muted">{{ item.corrected_by }} · {{ item.created_at|shortdatetime }}</span>
+              {% if item.corrected_auto_reply is not none %}
+                <span class="badge {% if item.corrected_auto_reply %}badge-success{% else %}badge-danger{% endif %}">
+                  {% if item.corrected_auto_reply %}should auto-reply{% else %}should escalate{% endif %}
+                </span>
+              {% endif %}
+              {% if item.note %}<p class="muted">{{ item.note }}</p>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No corrections yet. Changing the category above records a labeled example.</p>
       {% endif %}
     </section>
 

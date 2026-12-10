@@ -194,3 +194,21 @@ class CsatResponse(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     ticket: Mapped[Ticket] = relationship()
+
+
+class ClassificationCorrection(Base):
+    __tablename__ = "classification_corrections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True)
+    classification_id: Mapped[int | None] = mapped_column(
+        ForeignKey("classifications.id", ondelete="SET NULL"), nullable=True
+    )
+    original_category: Mapped[str] = mapped_column(String(32))
+    corrected_category: Mapped[str] = mapped_column(String(32), index=True)
+    corrected_auto_reply: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    corrected_by: Mapped[str] = mapped_column(String(200), default="agent")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    ticket: Mapped[Ticket] = relationship()

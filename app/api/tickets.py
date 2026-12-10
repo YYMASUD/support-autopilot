@@ -8,6 +8,7 @@ from app import constants as c
 from app.api.deps import get_session, require_admin
 from app.models import Message, Ticket
 from app.schemas import AgentReply, TicketDetail, TicketList, TicketPatch
+from app.services.corrections import record_correction
 from app.services.csat import prepare_survey
 from app.services.serializers import reply_previews, ticket_to_detail, ticket_to_summary
 
@@ -98,6 +99,9 @@ def update_ticket(
 ) -> TicketDetail:
     ticket = _get_ticket(session, public_id)
     updates = payload.model_dump(exclude_unset=True, exclude_none=True)
+    category = updates.get("category")
+    if category and category != ticket.category:
+        record_correction(session, ticket, category, corrected_by="api")
     for field, value in updates.items():
         setattr(ticket, field, value)
     if ticket.status == c.STATUS_CLOSED:

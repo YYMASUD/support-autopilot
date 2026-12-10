@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import constants as c
 from app.api.deps import get_session
 from app.models import (
+    ClassificationCorrection,
     CsatResponse,
     Message,
     OutboundDelivery,
@@ -19,6 +20,7 @@ from app.models import (
     User,
     utcnow,
 )
+from app.services.corrections import record_correction
 from app.services.csat import prepare_survey, survey_url
 from app.services.reporting import build_stats
 from app.services.serializers import (
@@ -244,6 +246,14 @@ def ticket_detail(
         ).all()
     )
     survey = session.scalar(select(CsatResponse).where(CsatResponse.ticket_id == ticket.id))
+    corrections = list(
+        session.scalars(
+            select(ClassificationCorrection)
+            .where(ClassificationCorrection.ticket_id == ticket.id)
+            .order_by(ClassificationCorrection.id.desc())
+            .limit(10)
+        ).all()
+    )
     return render(
         request,
         "ticket_detail.html",
@@ -252,6 +262,7 @@ def ticket_detail(
         deliveries=[delivery_to_dict(delivery) for delivery in deliveries],
         survey=survey,
         survey_link=survey_url(request.app.state.settings, survey.token) if survey else None,
+        corrections=corrections,
     )
 
 
@@ -299,6 +310,8 @@ def ticket_status(
     status: str = Form(default=""),
     category: str = Form(default=""),
     priority: str = Form(default=""),
+    note: str = Form(default="", max_length=1000),
+    corrected_auto_reply: str = Form(default=""),
     csrf_token: str = Form(default=""),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
@@ -307,6 +320,23 @@ def ticket_status(
     ticket = session.scalar(select(Ticket).where(Ticket.public_id == public_id))
     if ticket is None:
         raise HTTPException(status_code=404, detail="ticket not found")
+
+    if category in c.CATEGORIES and category != ticket.category:
+        label = (
+            True
+            if corrected_auto_reply == "yes"
+            else False
+            if corrected_auto_reply == "no"
+            else None
+        )
+        record_correction(
+            session,
+            ticket,
+            category,
+            corrected_by=user.name,
+            note=note,
+            corrected_auto_reply=label,
+        )
 
     if status in c.TICKET_STATUSES:
         ticket.status = status

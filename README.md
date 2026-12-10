@@ -60,6 +60,8 @@ model-generated prose.** The model cannot invent a refund policy.
   the same retry/outbox guarantees.
 - **CSAT surveys** — automatic rating link on close, public feedback page, and
   satisfaction metrics on the dashboard.
+- **Learning loop** — agent category corrections become labeled examples that
+  can be exported and re-run through the evaluation harness.
 - **Real order status** — optional lookup endpoint enriches or blocks
   “where is my order?” replies; the bot never guesses.
 - **Knowledge base** — grounded FAQ answers for shipping and product questions,
@@ -71,7 +73,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 125 tests, ~88% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 130 tests, ~88% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -172,6 +174,9 @@ Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
 | `PUT` | `/replies/{category}` | Edit a template or its auto-send switch |
 | `GET` | `/articles` | List knowledge-base articles |
 | `PUT` | `/articles/{slug}` | Upsert a knowledge-base article |
+| `GET` | `/corrections` | List agent category corrections |
+| `GET` | `/corrections/export` | Export corrections as eval JSONL |
+| `GET` | `/corrections/stats` | Correction counts by category |
 | `GET` | `/stats` | Auto-reply and escalation metrics |
 | `GET` | `/csat/{token}` | Public satisfaction survey page |
 | `POST` | `/csat/{token}` | Submit a satisfaction rating |
@@ -558,6 +563,33 @@ to every response. Webhook requests are limited per IP and capped by
 
 ---
 
+## Learning from corrections
+
+When an agent changes a ticket's category, the inbox records the original and
+corrected labels, the latest classification, an optional note, and an optional
+safe/unsafe auto-reply label. This happens from both the inbox form and
+`PATCH /tickets/{id}`.
+
+Corrections are:
+
+- shown on the ticket detail page,
+- listed at `GET /corrections`,
+- summarized at `GET /corrections/stats`,
+- exported as golden-format JSONL at `GET /corrections/export`,
+- written to a file with:
+
+```bash
+python scripts/export_corrections.py --output evals/corrections.jsonl
+python scripts/evaluate.py --file evals/corrections.jsonl
+```
+
+Cases without a safe/unsafe label still count toward category accuracy, while
+auto-reply precision and recall only use rows where an agent explicitly said the
+bot should have auto-replied or escalated. This lets you build a real evaluation
+set from production mistakes without inventing labels.
+
+---
+
 ## CSAT surveys
 
 Closing a ticket creates one satisfaction survey for that ticket. Set
@@ -712,6 +744,7 @@ app/
     knowledge.py     article retrieval and grounded replies
     order_lookup.py  HTTP order-status adapter
     csat.py          surveys, one-response rules, satisfaction stats
+    corrections.py   agent labels, export, correction stats
     reporting.py     dashboard and stats queries
     users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
@@ -719,11 +752,11 @@ app/
   email/             IMAP poller, SMTP sender, parser, ingestor
   workers/           email poll worker
   ui/                Jinja2 inbox, routes, templates, static assets
-  api/               webhook, tickets, replies, articles, csat, deliveries, stats
+  api/               webhook, tickets, replies, articles, csat, corrections, deliveries, stats
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               120 tests, ~88% coverage
+tests/               130 tests, ~88% coverage
 scripts/demo.py      offline demo
 ```
 

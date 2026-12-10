@@ -17,7 +17,7 @@ from app.services.seed import TEMPLATES
 class GoldenCase:
     text: str
     expected_category: str
-    expected_auto_reply: bool
+    expected_auto_reply: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,10 @@ def load_cases(path: str | Path) -> list[GoldenCase]:
             raise ValueError(f"{source}:{line_number}: text is required")
         if expected_category not in c.CATEGORIES:
             raise ValueError(f"{source}:{line_number}: unknown category {expected_category!r}")
-        if not isinstance(expected_auto_reply, bool):
-            raise ValueError(f"{source}:{line_number}: expected_auto_reply must be true or false")
+        if not isinstance(expected_auto_reply, bool) and expected_auto_reply is not None:
+            raise ValueError(
+                f"{source}:{line_number}: expected_auto_reply must be true, false, or omitted"
+            )
         if text in seen:
             raise ValueError(f"{source}:{line_number}: duplicate message")
 
@@ -129,30 +131,35 @@ def compute_metrics(rows: list[EvaluationRow]) -> dict[str, float | int]:
 
     correct_category = sum(row.predicted_category == row.case.expected_category for row in rows)
 
-    true_positive = sum(row.predicted_auto_reply and row.case.expected_auto_reply for row in rows)
+    labeled = [row for row in rows if row.case.expected_auto_reply is not None]
+    true_positive = sum(
+        row.predicted_auto_reply and bool(row.case.expected_auto_reply) for row in labeled
+    )
     false_positive = sum(
-        row.predicted_auto_reply and not row.case.expected_auto_reply for row in rows
+        row.predicted_auto_reply and not row.case.expected_auto_reply for row in labeled
     )
     false_negative = sum(
-        not row.predicted_auto_reply and row.case.expected_auto_reply for row in rows
+        not row.predicted_auto_reply and bool(row.case.expected_auto_reply) for row in labeled
     )
     true_negative = sum(
-        not row.predicted_auto_reply and not row.case.expected_auto_reply for row in rows
+        not row.predicted_auto_reply and not row.case.expected_auto_reply for row in labeled
     )
 
     predicted_auto = true_positive + false_positive
     expected_auto = true_positive + false_negative
     expected_human = true_negative + false_positive
+    all_predicted_auto = sum(row.predicted_auto_reply for row in rows)
 
     return {
         "total": total,
+        "auto_labeled": len(labeled),
         "category_accuracy": round(correct_category / total, 4),
         "auto_reply_precision": round(true_positive / predicted_auto, 4) if predicted_auto else 1.0,
         "auto_reply_recall": round(true_positive / expected_auto, 4) if expected_auto else 1.0,
         "false_auto_reply_rate": round(false_positive / expected_human, 4)
         if expected_human
         else 0.0,
-        "auto_reply_rate": round(predicted_auto / total, 4),
+        "auto_reply_rate": round(all_predicted_auto / total, 4),
         "true_positive": true_positive,
         "false_positive": false_positive,
         "false_negative": false_negative,
