@@ -22,6 +22,7 @@ def get_pipeline(request: Request, session: Session = Depends(get_session)) -> S
         session=session,
         classifier=request.app.state.classifier,
         settings=request.app.state.settings,
+        notifier=request.app.state.notifier,
     )
 
 

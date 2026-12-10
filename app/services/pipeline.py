@@ -18,6 +18,7 @@ from app.core.normalize import build_context, normalize_body, summarize_subject
 from app.core.renderer import MissingTemplateData, render
 from app.models import Classification, Message, ReplyTemplate, Ticket, utcnow
 from app.schemas import InboundMessage
+from app.services.notifier import Notifier
 from app.services.serializers import latest_classification
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,17 @@ class InboundResult:
 class SupportPipeline:
     """Normalize -> classify -> decide -> reply/escalate -> persist."""
 
-    def __init__(self, session: Session, classifier: Classifier, settings: Settings):
+    def __init__(
+        self,
+        session: Session,
+        classifier: Classifier,
+        settings: Settings,
+        notifier: Notifier | None = None,
+    ):
         self.session = session
         self.classifier = classifier
         self.settings = settings
+        self.notifier = notifier
 
     async def handle_inbound(
         self, payload: InboundMessage, idempotency_key: str | None = None
@@ -171,11 +179,24 @@ class SupportPipeline:
             result.confidence,
             decision.reasons,
         )
+        await self._notify(ticket, reply_body)
         return InboundResult(
             ticket=ticket,
             classification=latest_classification(self.session, ticket.id),
             duplicate=False,
         )
+
+    async def _notify(self, ticket: Ticket, reply_body: str | None) -> None:
+        if self.notifier is None:
+            return
+        try:
+            if reply_body is not None:
+                await self.notifier.send_reply(ticket, reply_body)
+            elif ticket.status == c.STATUS_NEEDS_HUMAN:
+                await self.notifier.notify_escalation(ticket)
+        except Exception:
+            # Notification must never break ingestion.
+            logger.exception("Notification failed ticket=%s", ticket.public_id)
 
     async def _classify(
         self, text: str, payload: InboundMessage

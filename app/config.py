@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     admin_api_key: str | None = None
     webhook_secret: str | None = None
 
+    # --- Outbound integrations ----------------------------------------------------
+    outbound_webhook_url: str | None = None
+    escalation_webhook_url: str | None = None
+    outbound_webhook_secret: str | None = None
+    notification_timeout_seconds: float = 5.0
+
     # --- Reply copy ---------------------------------------------------------------
     business_name: str = "Acme Store"
     business_hours: str = "Monday to Friday, 9:00-17:00"

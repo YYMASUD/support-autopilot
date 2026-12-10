@@ -14,6 +14,7 @@ from app.db import make_engine, make_session_factory
 from app.logging import configure_logging
 from app.models import Base
 from app.providers import build_classifier
+from app.services.notifier import Notifier
 from app.services.seed import seed_reply_templates
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = make_engine(settings.database_url)
     session_factory = make_session_factory(engine)
     classifier = build_classifier(settings)
+    notifier = Notifier(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -52,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             closer = getattr(classifier, "aclose", None)
             if closer is not None:
                 await closer()
+            await notifier.aclose()
             engine.dispose()
 
     app = FastAPI(
@@ -64,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.classifier = classifier
+    app.state.notifier = notifier
 
     app.include_router(webhooks.router)
     app.include_router(tickets.router)

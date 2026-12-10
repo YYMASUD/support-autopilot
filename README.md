@@ -50,6 +50,8 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Idempotent ingestion** — `X-Idempotency-Key` or content hashing prevents
   double replies.
 - **Human queue API** — list escalated tickets, read the history, reply, close.
+- **Outbound delivery webhooks** — forward sent replies to your email/chat sender,
+  and post escalations to Slack, a queue, or an on-call tool.
 - **Audit trail** — every classification stores model, confidence, latency,
   reasons, and the raw output.
 - **Stats endpoint** — auto-reply rate, escalation rate, category mix, latency.
@@ -258,6 +260,10 @@ All settings are environment variables (see `.env.example`).
 | `REPEAT_CONTACT_WINDOW_HOURS` | `24` | Repeat-contact window |
 | `ADMIN_API_KEY` | — | Protects ticket/reply/stats endpoints |
 | `WEBHOOK_SECRET` | — | Protects the inbound webhook |
+| `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
+| `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
+| `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` on outbound calls |
+| `NOTIFICATION_TIMEOUT_SECONDS` | `5` | Outbound webhook timeout |
 | `BUSINESS_NAME` | `Acme Store` | Used in replies |
 | `BUSINESS_HOURS` | `Monday to Friday, 9:00-17:00` | Used in replies |
 | `SUPPORT_EMAIL` | `support@example.com` | Used in replies |
@@ -268,6 +274,54 @@ To use Postgres:
 DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/support
 pip install "psycopg[binary]"
 ```
+
+---
+
+## Outbound delivery and escalation alerts
+
+The service records replies; it does not speak SMTP directly. Set a webhook to
+hand the reply to whatever sends email or chat messages:
+
+```bash
+OUTBOUND_WEBHOOK_URL=https://your-sender.example/send
+ESCALATION_WEBHOOK_URL=https://hooks.slack.com/services/...
+OUTBOUND_WEBHOOK_SECRET=shared-secret
+```
+
+When an auto-reply is sent, the service POSTs:
+
+```json
+{
+  "type": "auto_reply",
+  "ticket_id": "3f1c…",
+  "channel": "webhook",
+  "to": {"email": "sam@example.com", "name": "Sam"},
+  "subject": "Where is my order?",
+  "body": "Hi Sam, … order 12345 …",
+  "category": "order_status",
+  "created_at": "2026-12-10T15:42:00+00:00"
+}
+```
+
+When a ticket is escalated, it POSTs the reason list, priority, category, and
+customer details to the escalation URL:
+
+```json
+{
+  "type": "escalation",
+  "ticket_id": "8a2d…",
+  "priority": "high",
+  "category": "billing_payment",
+  "reasons": ["category_requires_human", "urgent_message"],
+  "subject": "Charged twice",
+  "customer_email": "alex@example.com"
+}
+```
+
+Both calls carry `X-Support-Secret` when `OUTBOUND_WEBHOOK_SECRET` is set.
+Delivery happens **after** the ticket is committed, so a broken integration can
+never lose an inbound message. Failures are logged as warnings; the API still
+returns success. Duplicates are not re-delivered.
 
 ---
 
@@ -339,10 +393,11 @@ app/
   providers/llm.py   OpenAI-compatible classifier
   services/
     pipeline.py      normalize → classify → decide → persist
+    notifier.py      outbound reply + escalation webhooks
     seed.py          default canned replies
     serializers.py   API projections
   api/               webhook, tickets, replies, stats
-tests/               62 tests, ~95% coverage
+tests/               66 tests, ~95% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -358,8 +413,9 @@ scripts/demo.py      offline demo
   Always send `X-Idempotency-Key` from your integration.
 - **SQLite** is fine for a single small shop. Move to Postgres before running
   multiple workers under load.
-- **No outbound delivery yet.** The service records the reply and exposes it via
-  the API/webhook response; connecting SMTP or a chat provider is the next step.
+- **No outbound delivery transport built in.** Replies are recorded and POSTed
+  to `OUTBOUND_WEBHOOK_URL`; connecting SMTP or a chat provider lives outside
+  this service. Outbound webhook retries are not implemented yet.
 - **No rate limiting or queue.** Processing is synchronous per request; add a
   queue only when volume requires it.
 
