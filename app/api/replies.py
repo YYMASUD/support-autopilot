@@ -31,12 +31,15 @@ def upsert_reply(
         template = ReplyTemplate(
             category=category,
             body_template=payload.body_template,
+            translations=payload.translations or {},
             auto_send=bool(payload.auto_send),
             active=True if payload.active is None else payload.active,
         )
         session.add(template)
     else:
         template.body_template = payload.body_template
+        if payload.translations is not None:
+            template.translations = payload.translations
         if payload.auto_send is not None:
             template.auto_send = payload.auto_send
         if payload.active is not None:

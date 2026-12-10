@@ -62,6 +62,10 @@ model-generated prose.** The model cannot invent a refund policy.
   satisfaction metrics on the dashboard.
 - **Learning loop** — agent category corrections become labeled examples that
   can be exported and re-run through the evaluation harness.
+- **Multilingual replies** — English, Spanish, and German templates with
+  language detection; unsupported languages escalate.
+- **Gmail / Microsoft 365** — OAuth2 refresh tokens over IMAP/SMTP XOAUTH2.
+- **Worker split** — dedicated delivery worker with an optional Redis lock.
 - **Real order status** — optional lookup endpoint enriches or blocks
   “where is my order?” replies; the bot never guesses.
 - **Knowledge base** — grounded FAQ answers for shipping and product questions,
@@ -73,7 +77,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 130 tests, ~88% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 144 tests, ~87% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -329,6 +333,10 @@ All settings are environment variables (see `.env.example`).
 | `IMAP_HOST` / `IMAP_PORT` | — / `993` | Inbound mailbox |
 | `IMAP_MAILBOX` | `INBOX` | Mailbox to poll |
 | `EMAIL_POLL_SECONDS` | `60` | Poll interval |
+| `EMAIL_OAUTH_PROVIDER` | — | `gmail` or `graph` for XOAUTH2 |
+| `OAUTH_CLIENT_ID` / `SECRET` | — | OAuth app credentials |
+| `OAUTH_REFRESH_TOKEN` | — | Mailbox refresh token |
+| `OAUTH_TENANT_ID` | `common` | Microsoft tenant |
 | `ORDER_LOOKUP_URL` | — | JSON order-status adapter |
 | `ORDER_LOOKUP_TOKEN` | — | Bearer token for lookup |
 | `KNOWLEDGE_ENABLED` | `true` | Enable article retrieval |
@@ -341,6 +349,7 @@ All settings are environment variables (see `.env.example`).
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
 | `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
 | `NOTIFICATION_TIMEOUT_SECONDS` | `5` | Outbound webhook timeout |
+| `REDIS_URL` | — | Optional lock for dedicated workers |
 | `DELIVERY_MAX_ATTEMPTS` | `5` | Attempts before dead-lettering |
 | `DELIVERY_POLL_SECONDS` | `15` | Retry worker interval |
 | `DELIVERY_BASE_BACKOFF_SECONDS` | `30` | First retry delay (doubles) |
@@ -389,6 +398,24 @@ IMAP_USERNAME=support@shop.example
 IMAP_PASSWORD=app-password
 IMAP_MAILBOX=INBOX
 ```
+
+### Gmail and Microsoft 365
+
+Gmail and Microsoft 365 work over IMAP/SMTP with OAuth2 XOAUTH2, so no app
+passwords or provider-specific API code is required:
+
+```bash
+EMAIL_OAUTH_PROVIDER=gmail          # or graph
+OAUTH_CLIENT_ID=...
+OAUTH_CLIENT_SECRET=...
+OAUTH_REFRESH_TOKEN=...
+OAUTH_TENANT_ID=common              # graph only
+```
+
+The token is refreshed automatically and the same sender/poller code is used.
+Scopes default to full Gmail mail access, or
+`IMAP.AccessAsUser.All SMTP.Send offline_access` for Graph; override with
+`OAUTH_SCOPE` or `OAUTH_TOKEN_URL` if needed.
 
 How inbound mail is handled:
 
@@ -485,6 +512,33 @@ curl -X PUT http://127.0.0.1:8000/articles/warranty-policy \
 
 Set `KNOWLEDGE_ENABLED=false` to disable retrieval entirely. Deactivated articles
 are ignored by both retrieval and the API response.
+
+---
+
+## Worker split
+
+The web process can drain the outbox itself, but production deployments should
+run the dedicated worker and turn the in-process loop off:
+
+```bash
+DELIVERY_WORKER_ENABLED=false
+python -m app.workers.delivery          # continuous
+python -m app.workers.delivery --once   # cron
+```
+
+`python -m app.workers.email_poll` remains a separate inbound worker. For
+multiple delivery workers, set `REDIS_URL`; each iteration takes a short
+distributed lock so two processes do not send the same row:
+
+```bash
+REDIS_URL=redis://localhost:6379/0
+DELIVERY_WORKER_LOCK_KEY=support-autopilot:delivery-worker
+DELIVERY_WORKER_LOCK_SECONDS=30
+```
+
+PostgreSQL already uses `SELECT ... FOR UPDATE SKIP LOCKED`; the Redis lock adds
+the same protection for SQLite and for loops that overlap with web-triggered
+immediate dispatch.
 
 ---
 
@@ -611,6 +665,45 @@ PUBLIC_BASE_URL=https://support.shop.example
 
 If `PUBLIC_BASE_URL` is unset, the survey row is still created and the link is
 shown on the ticket detail page for manual use.
+
+---
+
+## Multilingual replies
+
+- The heuristic classifier detects English, Spanish, German, and French with
+  stopword scoring; the LLM provider returns an ISO language code.
+- English templates ship with Spanish and German translations for all three
+  auto-reply categories.
+- If a message is in another language, the bot does **not** auto-reply in
+  English: it escalates with `unsupported_language`.
+- Knowledge-base retrieval is English-only for now; translated templates are
+  used instead.
+- Manage translations through the API:
+
+```bash
+curl -X PUT http://127.0.0.1:8000/replies/shipping_info \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Key: dev-admin-key' \
+  -d '{
+    "body_template": "Hi {{customer_name}}, delivery is 3-5 days.",
+    "translations": {"es": "Hola {{customer_name}}, la entrega tarda 3-5 días."}
+  }'
+```
+
+---
+
+## Threshold tuning
+
+Sweep confidence thresholds over the golden set plus exported corrections:
+
+```bash
+python scripts/tune.py --extra evals/corrections.jsonl --min-precision 0.98
+```
+
+The script classifies each case once, then reports precision, recall, coverage,
+and false-auto-reply rate for thresholds from 0.50 to 0.95. It recommends the
+threshold with the best recall that still meets your precision floor, and prints
+the exact `CONFIDENCE_THRESHOLD` value to set.
 
 ---
 
@@ -745,18 +838,20 @@ app/
     order_lookup.py  HTTP order-status adapter
     csat.py          surveys, one-response rules, satisfaction stats
     corrections.py   agent labels, export, correction stats
+    tuning.py        confidence-threshold sweeps
+    redis_lock.py    optional distributed worker lock
     reporting.py     dashboard and stats queries
     users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
     serializers.py   API projections
-  email/             IMAP poller, SMTP sender, parser, ingestor
-  workers/           email poll worker
+  email/             IMAP poller, SMTP sender, OAuth2/XOAUTH2, parser, ingestor
+  workers/           email poll + delivery outbox workers
   ui/                Jinja2 inbox, routes, templates, static assets
   api/               webhook, tickets, replies, articles, csat, corrections, deliveries, stats
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               130 tests, ~88% coverage
+tests/               144 tests, ~87% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -780,10 +875,10 @@ scripts/demo.py      offline demo
 
 ## Roadmap
 
-- Gmail/Microsoft Graph OAuth adapters
-- Postgres + background queue (Redis/RQ)
-- Multilingual replies and language-aware templates
-- Learning from human corrections
+- Real-time chat widget and session-based conversations
+- Multi-tenant workspaces with per-tenant templates and API keys
+- Active learning: prompt few-shot examples from corrections
+- Richer analytics and scheduled digests
 
 ## License
 

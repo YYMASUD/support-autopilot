@@ -6,13 +6,15 @@ from email.message import EmailMessage
 from email.utils import formataddr
 
 from app.config import Settings
+from app.email.oauth import build_oauth_provider
 
 
 class EmailSender:
     """Synchronous SMTP sender. DeliveryService runs it in a worker thread."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, token_provider=None):
         self.settings = settings
+        self._oauth = token_provider or build_oauth_provider(settings)
 
     @property
     def available(self) -> bool:
@@ -68,7 +70,10 @@ class EmailSender:
 
         if not settings.smtp_ssl and settings.smtp_starttls:
             client.starttls()
-        if settings.smtp_username:
+        if self._oauth is not None:
+            username = settings.smtp_username or settings.email_address or ""
+            client.auth("XOAUTH2", lambda challenge: self._oauth.xoauth2_string(username))
+        elif settings.smtp_username:
             client.login(
                 settings.smtp_username,
                 settings.smtp_password or "",

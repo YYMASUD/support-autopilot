@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 
 from app.config import Settings
+from app.email.oauth import build_oauth_provider
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +18,10 @@ class ImapPoller:
         self,
         settings: Settings,
         connection_factory: Callable[[], imaplib.IMAP4] | None = None,
+        token_provider=None,
     ):
         self.settings = settings
+        self._token_provider = token_provider or build_oauth_provider(settings)
         self._connection_factory = connection_factory or self._connect
 
     def _connect(self):
@@ -30,7 +33,11 @@ class ImapPoller:
 
         client_class = imaplib.IMAP4_SSL if settings.imap_ssl else imaplib.IMAP4
         client = client_class(settings.imap_host, settings.imap_port)
-        client.login(settings.imap_username, settings.imap_password or "")
+        if self._token_provider is not None:
+            auth_string = self._token_provider.xoauth2_string(settings.imap_username)
+            client.authenticate("XOAUTH2", lambda challenge: auth_string.encode("utf-8"))
+        else:
+            client.login(settings.imap_username, settings.imap_password or "")
         return client
 
     def _select(self, client) -> None:

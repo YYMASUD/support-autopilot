@@ -106,6 +106,7 @@ class ReplyTemplateOut(BaseModel):
 
     category: str
     body_template: str
+    translations: dict[str, str] = Field(default_factory=dict)
     auto_send: bool
     active: bool
     updated_at: datetime
@@ -113,6 +114,7 @@ class ReplyTemplateOut(BaseModel):
 
 class ReplyTemplateUpdate(BaseModel):
     body_template: str = Field(min_length=1, max_length=10000)
+    translations: dict[str, str] | None = None
     auto_send: bool | None = None
     active: bool | None = None
 

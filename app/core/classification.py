@@ -259,6 +259,142 @@ def requested_human(text: str) -> bool:
     return any(pattern.search(text) for pattern in _HUMAN_REQUEST_RE)
 
 
+_LANGUAGE_STOPWORDS: dict[str, set[str]] = {
+    "en": {
+        "the",
+        "and",
+        "you",
+        "your",
+        "with",
+        "have",
+        "has",
+        "this",
+        "that",
+        "from",
+        "about",
+        "please",
+        "hello",
+        "thanks",
+        "order",
+        "shipping",
+        "where",
+        "what",
+        "when",
+        "how",
+        "does",
+        "need",
+        "want",
+        "can",
+    },
+    "es": {
+        "el",
+        "la",
+        "los",
+        "las",
+        "un",
+        "una",
+        "de",
+        "del",
+        "que",
+        "por",
+        "para",
+        "con",
+        "hola",
+        "gracias",
+        "pedido",
+        "envío",
+        "envio",
+        "cuánto",
+        "cuanto",
+        "tarda",
+        "dónde",
+        "donde",
+        "mi",
+        "tu",
+        "es",
+        "está",
+        "esta",
+        "quiero",
+        "necesito",
+        "ayuda",
+        "días",
+        "dias",
+    },
+    "de": {
+        "der",
+        "die",
+        "das",
+        "und",
+        "ist",
+        "nicht",
+        "mit",
+        "für",
+        "fur",
+        "von",
+        "zu",
+        "den",
+        "dem",
+        "ein",
+        "eine",
+        "hallo",
+        "danke",
+        "bestellung",
+        "versand",
+        "wie",
+        "lange",
+        "dauert",
+        "wo",
+        "meine",
+        "mein",
+        "ich",
+        "brauche",
+        "hilfe",
+        "tage",
+    },
+    "fr": {
+        "le",
+        "la",
+        "les",
+        "un",
+        "une",
+        "de",
+        "du",
+        "des",
+        "et",
+        "est",
+        "pour",
+        "avec",
+        "bonjour",
+        "merci",
+        "commande",
+        "livraison",
+        "combien",
+        "temps",
+        "où",
+        "ou",
+        "je",
+        "mon",
+        "ma",
+        "besoin",
+        "aide",
+        "jours",
+    },
+}
+
+_LANGUAGE_TOKEN_RE = re.compile(r"[a-zà-ÿß]+", re.IGNORECASE)
+
+
+def detect_language(text: str) -> str:
+    tokens = set(_LANGUAGE_TOKEN_RE.findall((text or "").lower()))
+    scores = {
+        language: len(tokens & stopwords) for language, stopwords in _LANGUAGE_STOPWORDS.items()
+    }
+    best_language, best_score = max(scores.items(), key=lambda item: item[1])
+    if best_score >= 2:
+        return best_language
+    return "en"
+
+
 class HeuristicClassifier:
     """Deterministic keyword classifier. No network, no API key, fully testable."""
 
@@ -315,7 +451,7 @@ class HeuristicClassifier:
                 else None
             ),
             order_id=order_id,
-            language="en",
+            language=detect_language(text),
         )
 
 

@@ -48,6 +48,10 @@
       </form>
 
       <p class="muted placeholders">
+        Languages: <code>en</code>{% for language in template.translations %}, <code>{{ language }}</code>{% endfor %}.
+        Edit translations through <code>PUT /replies/{{ template.category }}</code>.
+      </p>
+      <p class="muted placeholders">
         Placeholders: <code>{{ "{{" }}customer_name{{ "}}" }}</code>,
         <code>{{ "{{" }}order_id{{ "}}" }}</code>,
         <code>{{ "{{" }}business_name{{ "}}" }}</code>,

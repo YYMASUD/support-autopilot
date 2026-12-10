@@ -143,9 +143,23 @@ class SupportPipeline:
                 priority=decision.priority,
             )
 
+        language = (result.language or "en").lower().split("-")[0]
+        template_body = template.body_template if template is not None else None
+        if decision.auto_reply and template is not None and language != "en":
+            translated = (template.translations or {}).get(language)
+            if translated:
+                template_body = translated
+            else:
+                decision = Decision(
+                    auto_reply=False,
+                    reasons=decision.reasons + ("unsupported_language",),
+                    priority=decision.priority,
+                )
+
         knowledge_match = None
         if (
             decision.auto_reply
+            and language == "en"
             and self.settings.knowledge_enabled
             and result.category in KNOWLEDGE_AUTO_CATEGORIES
         ):
@@ -164,7 +178,7 @@ class SupportPipeline:
             else:
                 try:
                     reply_body = render(
-                        template.body_template,
+                        template_body or template.body_template,
                         build_context(ticket, result, self.settings),
                     )
                 except MissingTemplateData as exc:

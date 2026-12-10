@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from app import constants as c
+from app.core.classification import ClassificationResult
 from app.main import create_app
 from tests.conftest import send
 
@@ -175,6 +176,9 @@ def test_reply_templates_are_listed_and_editable(client, admin_headers):
     listing = client.get("/replies", headers=admin_headers).json()
     assert len(listing) == len(c.CATEGORIES)
     assert {item["category"] for item in listing} == set(c.CATEGORIES)
+    order_template = next(item for item in listing if item["category"] == c.ORDER_STATUS)
+    assert "es" in order_template["translations"]
+    assert "de" in order_template["translations"]
 
     updated = client.put(
         f"/replies/{c.ORDER_STATUS}",
@@ -183,6 +187,17 @@ def test_reply_templates_are_listed_and_editable(client, admin_headers):
     )
     assert updated.status_code == 200
     assert updated.json()["body_template"].startswith("Hi {{customer_name}}")
+
+    translated = client.put(
+        f"/replies/{c.SHIPPING_INFO}",
+        json={
+            "body_template": "Hi {{customer_name}}, shipping is 3-5 days.",
+            "translations": {"es": "Hola {{customer_name}}, el envío tarda 3-5 días."},
+        },
+        headers=admin_headers,
+    )
+    assert translated.status_code == 200
+    assert translated.json()["translations"]["es"].startswith("Hola")
 
     disabled = client.put(
         f"/replies/{c.ORDER_STATUS}",
@@ -274,3 +289,47 @@ def test_classifier_failure_fails_closed(app):
     assert "classifier_escalation" in ticket["escalation_reasons"]
     assert ticket["classification"]["model"] == "broken"
     assert ticket["classification"]["needs_human"] is True
+
+
+class FakeLanguageClassifier:
+    name = "fake-language"
+
+    def __init__(self, language: str, category: str, order_id: str | None = None):
+        self.language = language
+        self.category = category
+        self.order_id = order_id
+
+    async def classify(self, text, context=None):
+        return ClassificationResult(
+            category=self.category,
+            confidence=0.9,
+            language=self.language,
+            order_id=self.order_id,
+        )
+
+
+def test_spanish_order_reply_uses_translation(client):
+    client.app.state.classifier = FakeLanguageClassifier("es", c.ORDER_STATUS, order_id="12345")
+    ticket = send(
+        client,
+        "Hola, ¿dónde está mi pedido 12345? No ha llegado.",
+        customer_email="es@example.com",
+    ).json()["ticket"]
+
+    assert ticket["status"] == c.STATUS_AUTO_REPLIED
+    assert "Gracias por escribir" in ticket["reply_preview"]
+    assert "12345" in ticket["reply_preview"]
+    assert "Thanks for reaching out" not in ticket["reply_preview"]
+
+
+def test_unsupported_language_escalates(client):
+    client.app.state.classifier = FakeLanguageClassifier("ja", c.SHIPPING_INFO)
+    ticket = send(
+        client,
+        "配送にはどのくらいかかりますか？",
+        customer_email="ja@example.com",
+    ).json()["ticket"]
+
+    assert ticket["status"] == c.STATUS_NEEDS_HUMAN
+    assert "unsupported_language" in ticket["escalation_reasons"]
+    assert ticket["reply_preview"] is None

@@ -5,7 +5,11 @@ import asyncio
 import pytest
 
 from app import constants as c
-from app.core.classification import HeuristicClassifier, find_order_id
+from app.core.classification import (
+    HeuristicClassifier,
+    detect_language,
+    find_order_id,
+)
 
 
 @pytest.fixture
@@ -73,3 +77,10 @@ def test_ambiguous_message_has_low_confidence(classifier):
     result = classify(classifier, "hello there")
     assert result.category == c.OTHER
     assert result.confidence < 0.75
+
+
+def test_language_detection():
+    assert detect_language("Hola, ¿cuánto tarda el envío a Alemania?") == "es"
+    assert detect_language("Wie lange dauert der Versand nach Deutschland?") == "de"
+    assert detect_language("Bonjour, combien de temps prend la livraison ?") == "fr"
+    assert detect_language("Where is my order? It has not arrived.") == "en"

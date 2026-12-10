@@ -32,6 +32,11 @@ services:
       IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       IMAP_MAILBOX: ${IMAP_MAILBOX:-INBOX}
       IMAP_SSL: ${IMAP_SSL:-true}
+      EMAIL_OAUTH_PROVIDER: ${EMAIL_OAUTH_PROVIDER:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_REFRESH_TOKEN: ${OAUTH_REFRESH_TOKEN:-}
+      OAUTH_TENANT_ID: ${OAUTH_TENANT_ID:-common}
       ORDER_LOOKUP_URL: ${ORDER_LOOKUP_URL:-}
       ORDER_LOOKUP_TOKEN: ${ORDER_LOOKUP_TOKEN:-}
       KNOWLEDGE_ENABLED: ${KNOWLEDGE_ENABLED:-true}
@@ -43,11 +48,57 @@ services:
       OUTBOUND_WEBHOOK_URL: ${OUTBOUND_WEBHOOK_URL:-}
       ESCALATION_WEBHOOK_URL: ${ESCALATION_WEBHOOK_URL:-}
       OUTBOUND_WEBHOOK_SECRET: ${OUTBOUND_WEBHOOK_SECRET:-}
+      DELIVERY_WORKER_ENABLED: ${DELIVERY_WORKER_ENABLED:-false}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DELIVERY_WORKER_LOCK_KEY: ${DELIVERY_WORKER_LOCK_KEY:-support-autopilot:delivery-worker}
+      DELIVERY_WORKER_LOCK_SECONDS: ${DELIVERY_WORKER_LOCK_SECONDS:-30}
       BUSINESS_NAME: ${BUSINESS_NAME:-Acme Store}
       BUSINESS_HOURS: ${BUSINESS_HOURS:-Monday to Friday, 9:00-17:00}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@example.com}
     volumes:
       - support-data:/data
+    restart: unless-stopped
+
+  delivery-worker:
+    build: .
+    command: ["python", "-m", "app.workers.delivery"]
+    environment:
+      DATABASE_URL: sqlite:////data/support.db
+      AUTO_CREATE_SCHEMA: "false"
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      EMAIL_ADDRESS: ${EMAIL_ADDRESS:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Support}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      EMAIL_OAUTH_PROVIDER: ${EMAIL_OAUTH_PROVIDER:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_REFRESH_TOKEN: ${OAUTH_REFRESH_TOKEN:-}
+      OAUTH_TENANT_ID: ${OAUTH_TENANT_ID:-common}
+      OUTBOUND_WEBHOOK_URL: ${OUTBOUND_WEBHOOK_URL:-}
+      ESCALATION_WEBHOOK_URL: ${ESCALATION_WEBHOOK_URL:-}
+      OUTBOUND_WEBHOOK_SECRET: ${OUTBOUND_WEBHOOK_SECRET:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      REDIS_URL: redis://redis:6379/0
+      DELIVERY_WORKER_LOCK_KEY: support-autopilot:delivery-worker
+      DELIVERY_WORKER_LOCK_SECONDS: "30"
+      DELIVERY_POLL_SECONDS: ${DELIVERY_POLL_SECONDS:-15}
+    volumes:
+      - support-data:/data
+    depends_on:
+      - api
+      - redis
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
     restart: unless-stopped
 
 volumes:

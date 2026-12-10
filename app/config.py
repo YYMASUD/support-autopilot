@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     email_batch_size: int = 20
     email_mark_seen: bool = True
     email_timeout_seconds: float = 20.0
+    email_oauth_provider: Literal["gmail", "graph"] | None = None
+    oauth_client_id: str | None = None
+    oauth_client_secret: str | None = None
+    oauth_refresh_token: str | None = None
+    oauth_tenant_id: str = "common"
+    oauth_token_url: str | None = None
+    oauth_scope: str | None = None
 
     # --- Order lookup ---------------------------------------------------------------
     order_lookup_url: str | None = None
@@ -97,6 +104,9 @@ class Settings(BaseSettings):
     delivery_base_backoff_seconds: float = 30.0
     delivery_worker_enabled: bool = True
     delivery_immediate_dispatch: bool = True
+    redis_url: str | None = None
+    delivery_worker_lock_key: str = "support-autopilot:delivery-worker"
+    delivery_worker_lock_seconds: int = 30
 
     # --- Reply copy ---------------------------------------------------------------
     business_name: str = "Acme Store"

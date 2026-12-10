@@ -97,6 +97,63 @@ Best,
 
 PLACEHOLDERS = ["customer_name", "order_id", "business_name", "business_hours", "support_email"]
 
+TEMPLATE_TRANSLATIONS: dict[str, dict[str, str]] = {
+    c.ORDER_STATUS: {
+        "es": """Hola {{customer_name}},
+
+Gracias por escribir sobre el pedido {{order_id}}. Los pedidos suelen llegar dentro del plazo indicado en tu confirmación de envío.
+
+Si ese plazo ya ha pasado, responde a este mensaje y lo revisaremos con la empresa de transporte.
+
+Un saludo,
+{{business_name}} Support""",
+        "de": """Hallo {{customer_name}},
+
+vielen Dank für deine Nachricht zu Bestellung {{order_id}}. Bestellungen kommen normalerweise innerhalb des in der Versandbestätigung genannten Zeitraums an.
+
+Wenn dieser Zeitraum verstrichen ist, antworte einfach auf diese Nachricht und wir prüfen den Versand.
+
+Viele Grüße,
+{{business_name}} Support""",
+    },
+    c.SHIPPING_INFO: {
+        "es": """Hola {{customer_name}},
+
+Gracias por tu pregunta sobre el envío. Preparamos los pedidos en 1-2 días laborables. La entrega estándar suele tardar 3-5 días laborables y recibirás un enlace de seguimiento cuando el paquete salga.
+
+Para destinos internacionales puede tardar un poco más. Si necesitas una estimación exacta, responde con tu país y código postal.
+
+Un saludo,
+{{business_name}} Support""",
+        "de": """Hallo {{customer_name}},
+
+vielen Dank für deine Frage zum Versand. Wir versenden Bestellungen normalerweise innerhalb von 1-2 Werktagen. Die Standardlieferung dauert danach meist 3-5 Werktage, und du erhältst einen Tracking-Link, sobald das Paket unterwegs ist.
+
+Bei internationalen Zielen kann es etwas länger dauern. Für eine genaue Schätzung antworte bitte mit Land und Postleitzahl.
+
+Viele Grüße,
+{{business_name}} Support""",
+    },
+    c.PRODUCT_QUESTION: {
+        "es": """Hola {{customer_name}},
+
+Gracias por tu interés. En cada página de producto encontrarás tallas, materiales y disponibilidad. Si nos dices el artículo exacto, confirmaremos la disponibilidad durante nuestro horario de atención ({{business_hours}}).
+
+Si tu pregunta es sobre un pedido existente, responde con tu número de pedido.
+
+Un saludo,
+{{business_name}} Support""",
+        "de": """Hallo {{customer_name}},
+
+vielen Dank für dein Interesse. Auf jeder Produktseite findest du Größen, Materialien und Verfügbarkeit. Wenn du uns den genauen Artikel nennst, bestätigen wir die Verfügbarkeit während unserer Geschäftszeiten ({{business_hours}}).
+
+Wenn es um eine bestehende Bestellung geht, antworte bitte mit deiner Bestellnummer.
+
+Viele Grüße,
+{{business_name}} Support""",
+    },
+}
+
 # Small, safe knowledge base seeded on first start. Admins can edit or deactivate
 # articles through /articles without redeploying.
 KNOWLEDGE_ARTICLES: list[dict[str, str]] = [
@@ -157,11 +214,18 @@ def seed_reply_templates(session: Session) -> None:
     existing = set(session.scalars(select(ReplyTemplate.category)))
     for category, (auto_send, body) in TEMPLATES.items():
         if category in existing:
+            if category in TEMPLATE_TRANSLATIONS:
+                template = session.scalar(
+                    select(ReplyTemplate).where(ReplyTemplate.category == category)
+                )
+                if template is not None and not template.translations:
+                    template.translations = TEMPLATE_TRANSLATIONS[category]
             continue
         session.add(
             ReplyTemplate(
                 category=category,
                 body_template=body,
+                translations=TEMPLATE_TRANSLATIONS.get(category, {}),
                 auto_send=auto_send,
                 active=True,
             )
