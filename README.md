@@ -364,6 +364,20 @@ behavior. No network or API key is required.
 .venv/bin/ruff format --check app tests
 ```
 
+### Evaluation harness
+
+The golden dataset in `evals/golden.jsonl` measures category accuracy and, more
+importantly, **auto-reply precision** — the share of automatic replies that
+human labels say should have been sent. False auto-replies are the dangerous
+failure mode, so CI fails if precision drops below 95%.
+
+```bash
+.venv/bin/python scripts/evaluate.py --min-precision 0.95
+.venv/bin/python scripts/evaluate.py --provider openai --json
+```
+
+Use it whenever you change thresholds, templates, or the classifier prompt.
+
 ---
 
 ## Docker

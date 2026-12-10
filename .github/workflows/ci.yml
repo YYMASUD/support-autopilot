@@ -30,3 +30,6 @@ jobs:
 
       - name: Test
         run: pytest -q --cov=app --cov-report=term-missing
+
+      - name: Evaluate auto-reply safety
+        run: python scripts/evaluate.py --min-precision 0.95

@@ -1,4 +1,4 @@
-.PHONY: install run test lint format demo docker
+.PHONY: install run test lint format demo docker eval
 
 install:
 	python3 -m venv .venv
@@ -9,6 +9,9 @@ run:
 
 test:
 	.venv/bin/pytest -q --cov=app --cov-report=term-missing
+
+eval:
+	.venv/bin/python scripts/evaluate.py --min-precision 0.95
 
 lint:
 	.venv/bin/ruff check app tests
