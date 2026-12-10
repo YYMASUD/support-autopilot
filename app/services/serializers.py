@@ -44,6 +44,7 @@ def reply_previews(session: Session, ticket_ids: list[int]) -> dict[int, str]:
 def ticket_to_summary(ticket: Ticket, reply_preview: str | None = None) -> dict:
     return {
         "public_id": ticket.public_id,
+        "channel": ticket.channel,
         "status": ticket.status,
         "category": ticket.category,
         "priority": ticket.priority,
@@ -101,6 +102,7 @@ def delivery_to_dict(delivery: OutboundDelivery) -> dict:
         "id": delivery.id,
         "ticket_public_id": delivery.ticket.public_id,
         "kind": delivery.kind,
+        "transport": delivery.transport,
         "status": delivery.status,
         "attempts": delivery.attempts,
         "max_attempts": delivery.max_attempts,

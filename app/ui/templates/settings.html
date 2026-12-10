@@ -34,6 +34,9 @@
       <dt>Inbound webhook secret</dt><dd>{% if settings.webhook_secret %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">open</span>{% endif %}</dd>
       <dt>Outbound reply URL</dt><dd>{% if settings.outbound_webhook_url %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
       <dt>Escalation URL</dt><dd>{% if settings.escalation_webhook_url %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
+      <dt>Email channel</dt><dd>{% if settings.email_enabled %}<span class="badge badge-success">{{ settings.email_address or "enabled" }}</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
+      <dt>SMTP</dt><dd>{% if settings.smtp_host %}<span class="badge badge-success">configured</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
+      <dt>IMAP</dt><dd>{% if settings.imap_host %}<span class="badge badge-success">configured</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
       <dt>Delivery worker</dt><dd>{% if settings.delivery_worker_enabled %}enabled{% else %}disabled{% endif %}</dd>
       <dt>Secure session cookie</dt><dd>{% if settings.session_https_only %}enabled{% else %}disabled (set SESSION_HTTPS_ONLY=true in production){% endif %}</dd>
       <dt>Live deliveries</dt><dd>{{ stats.deliveries.get("pending", 0) }} pending · {{ stats.deliveries.get("dead_letter", 0) }} dead-letter</dd>

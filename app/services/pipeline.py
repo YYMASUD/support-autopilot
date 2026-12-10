@@ -96,6 +96,9 @@ class SupportPipeline:
             direction="in",
             author="customer",
             body=text,
+            external_id=payload.external_id if payload.channel == "email" else None,
+            in_reply_to=payload.in_reply_to,
+            references=" ".join(payload.references) or None,
             raw_payload=payload.model_dump(mode="json"),
         )
         self.session.add(inbound)
@@ -173,7 +176,9 @@ class SupportPipeline:
 
         if self.delivery is not None:
             if reply_body is not None:
-                self.delivery.enqueue_reply(self.session, ticket, reply_body)
+                self.delivery.enqueue_customer_reply(
+                    self.session, ticket, reply_body, kind="auto_reply"
+                )
             elif ticket.status == c.STATUS_NEEDS_HUMAN:
                 self.delivery.enqueue_escalation(self.session, ticket)
 

@@ -72,6 +72,11 @@ class Message(Base):
     direction: Mapped[str] = mapped_column(String(8))  # "in" | "out"
     author: Mapped[str] = mapped_column(String(16), default="customer")  # customer|bot|agent
     body: Mapped[str] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(
+        String(512), unique=True, index=True, nullable=True
+    )
+    in_reply_to: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    references: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
@@ -129,6 +134,7 @@ class OutboundDelivery(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(24))
+    transport: Mapped[str] = mapped_column(String(16), default="webhook", server_default="webhook")
     url: Mapped[str] = mapped_column(Text)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)

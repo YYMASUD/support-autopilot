@@ -17,6 +17,7 @@ from app.api import deliveries, replies, stats, tickets, webhooks
 from app.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowLimiter
 from app.db import make_engine, make_session_factory
+from app.email.sender import EmailSender
 from app.logging import configure_logging
 from app.metrics import metrics
 from app.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
@@ -60,7 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = make_engine(settings.database_url)
     session_factory = make_session_factory(engine)
     classifier = build_classifier(settings)
-    delivery = DeliveryService(settings, session_factory)
+    email_sender = EmailSender(settings) if settings.email_enabled else None
+    delivery = DeliveryService(settings, session_factory, email_sender=email_sender)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

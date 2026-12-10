@@ -79,7 +79,7 @@ async def agent_reply(
     ticket.status = c.STATUS_OPEN
     delivery = request.app.state.delivery
     if delivery is not None:
-        delivery.enqueue_agent_reply(session, ticket, body, author="agent")
+        delivery.enqueue_customer_reply(session, ticket, body, kind="agent_reply", author="agent")
     session.commit()
 
     if delivery is not None and request.app.state.settings.delivery_immediate_dispatch:

@@ -15,6 +15,7 @@
     <span class="badge {{ STATUS_CLASSES[ticket.status] }}">{{ ticket.status|status_label }}</span>
     <span class="badge {{ PRIORITY_CLASSES.get(ticket.priority, 'badge-neutral') }}">{{ ticket.priority }}</span>
     <span class="badge badge-neutral">{{ ticket.category|category_label }}</span>
+    <span class="badge badge-muted">{{ ticket.channel }}</span>
   </div>
 </header>
 
@@ -132,7 +133,7 @@
               <span class="badge {% if delivery.status == 'delivered' %}badge-success{% elif delivery.status == 'dead_letter' %}badge-danger{% else %}badge-neutral{% endif %}">
                 {{ delivery.status }}
               </span>
-              <span class="muted">{{ delivery.kind }} · {{ delivery.attempts }}/{{ delivery.max_attempts }} attempts</span>
+              <span class="muted">{{ delivery.kind }} · {{ delivery.transport }} · {{ delivery.attempts }}/{{ delivery.max_attempts }} attempts</span>
             </li>
           {% endfor %}
         </ul>

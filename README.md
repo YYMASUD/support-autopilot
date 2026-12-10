@@ -54,6 +54,8 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Human queue API** — list escalated tickets, read the history, reply, close.
 - **Outbound delivery webhooks** — forward sent replies to your email/chat sender,
   and post escalations to Slack, a queue, or an on-call tool.
+- **Email channel** — IMAP polling, SMTP replies, threaded conversations,
+  loop prevention, and attachment-safe parsing.
 - **Audit trail** — every classification stores model, confidence, latency,
   reasons, and the raw output.
 - **Stats endpoint** — auto-reply rate, escalation rate, category mix, latency.
@@ -61,7 +63,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 97 tests, ~90% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 106 tests, ~87% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -304,6 +306,12 @@ All settings are environment variables (see `.env.example`).
 | `SESSION_MAX_AGE_SECONDS` | `28800` | Inbox session lifetime |
 | `BOOTSTRAP_ADMIN_EMAIL` | — | First-boot owner email |
 | `BOOTSTRAP_ADMIN_PASSWORD` | — | First-boot owner password |
+| `EMAIL_ENABLED` | `false` | Enable inbound/outbound email |
+| `EMAIL_ADDRESS` | — | From address and own-address filter |
+| `SMTP_HOST` / `SMTP_PORT` | — / `587` | Outbound mail server |
+| `IMAP_HOST` / `IMAP_PORT` | — / `993` | Inbound mailbox |
+| `IMAP_MAILBOX` | `INBOX` | Mailbox to poll |
+| `EMAIL_POLL_SECONDS` | `60` | Poll interval |
 | `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
 | `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
@@ -323,6 +331,57 @@ To use Postgres:
 DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/support
 pip install "psycopg[binary]"
 ```
+
+---
+
+## Email channel
+
+The email worker polls an IMAP mailbox, creates tickets, and sends replies over
+SMTP. It runs outside the web process:
+
+```bash
+# One batch, suitable for cron
+python -m app.workers.email_poll --once
+
+# Continuous loop
+python -m app.workers.email_poll
+```
+
+Configuration:
+
+```bash
+EMAIL_ENABLED=true
+EMAIL_ADDRESS=support@shop.example
+EMAIL_FROM_NAME=Shop Support
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=support@shop.example
+SMTP_PASSWORD=app-password
+SMTP_STARTTLS=true
+IMAP_HOST=imap.example.com
+IMAP_PORT=993
+IMAP_USERNAME=support@shop.example
+IMAP_PASSWORD=app-password
+IMAP_MAILBOX=INBOX
+```
+
+How inbound mail is handled:
+
+- Only `UNSEEN` messages are fetched; processed messages are marked `\Seen`.
+- The worker ignores its own address, `Auto-Submitted`, bulk/list mail,
+  auto-reply headers, and out-of-office subjects.
+- HTML-only mail is converted to text; quoted history (`>` blocks and
+  `On … wrote:` separators) is stripped.
+- Attachments are recorded as filenames in `raw_payload`; they are never opened.
+- A reply whose `In-Reply-To`/`References` matches a stored `Message-ID` is
+  appended to the existing ticket and escalated with `thread_reply` — the bot
+  does not auto-answer follow-ups.
+- New mail runs through the normal classifier/policy pipeline. Allowed
+  categories get a threaded SMTP auto-reply; everything else waits for a human.
+- Agent replies from the inbox or API are sent over SMTP for email tickets.
+
+For Gmail or Microsoft 365, use an app password (or an OAuth adapter in a
+future phase); the standard IMAP/SMTP endpoints work unchanged.
 
 ---
 
@@ -431,7 +490,8 @@ rather than sending a half-filled message.
 ```
 
 The suite covers the decision table, renderer, heuristic classifier, LLM
-provider (mocked HTTP), evaluation metrics, durable delivery retries, rate
+provider (mocked HTTP), evaluation metrics, durable delivery retries, email
+parsing/threading/loop prevention, IMAP polling, SMTP MIME headers, rate
 limiting, request limits, inbox authentication/CSRF/XSS, and the full HTTP flow:
 auto-reply, escalation, idempotency, auth, human replies, template editing,
 stats, and fail-closed behavior. No network or API key is required. CI
@@ -504,18 +564,20 @@ app/
   providers/llm.py   OpenAI-compatible classifier
   services/
     pipeline.py      normalize → classify → decide → persist
-    delivery.py      durable outbound outbox + retries + HMAC
+    delivery.py      durable outbound outbox + retries + HMAC + SMTP
     evaluation.py    golden-set metrics
     reporting.py     dashboard and stats queries
     users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
     serializers.py   API projections
+  email/             IMAP poller, SMTP sender, parser, ingestor
+  workers/           email poll worker
   ui/                Jinja2 inbox, routes, templates, static assets
   api/               webhook, tickets, replies, deliveries, stats
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               97 tests, ~90% coverage
+tests/               106 tests, ~87% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -539,7 +601,7 @@ scripts/demo.py      offline demo
 
 ## Roadmap
 
-- Email/IMAP poller and Gmail adapter
+- Gmail/Microsoft Graph OAuth adapters
 - Slack/Telegram alerts for escalations
 - Postgres + background queue (Redis/RQ)
 - Multilingual replies and language-aware templates

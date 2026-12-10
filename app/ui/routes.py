@@ -268,7 +268,7 @@ async def ticket_reply(
     ticket.updated_at = utcnow()
     delivery = request.app.state.delivery
     if delivery is not None:
-        delivery.enqueue_agent_reply(session, ticket, text, author=user.name)
+        delivery.enqueue_customer_reply(session, ticket, text, kind="agent_reply", author=user.name)
     session.commit()
 
     if delivery is not None and request.app.state.settings.delivery_immediate_dispatch:

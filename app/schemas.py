@@ -27,6 +27,8 @@ class InboundMessage(BaseModel):
     customer_name: str | None = Field(default=None, max_length=200)
     subject: str | None = Field(default=None, max_length=300)
     body: str = Field(min_length=1, max_length=20000)
+    in_reply_to: str | None = Field(default=None, max_length=512)
+    references: list[str] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -57,6 +59,7 @@ class ClassificationOut(BaseModel):
 
 class TicketSummary(BaseModel):
     public_id: str
+    channel: str
     status: str
     category: str
     priority: str
@@ -118,6 +121,7 @@ class DeliveryOut(BaseModel):
     id: int
     ticket_public_id: str
     kind: str
+    transport: str
     status: str
     attempts: int
     max_attempts: int

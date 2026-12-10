@@ -1,4 +1,4 @@
-.PHONY: install run test lint format demo docker eval migrate
+.PHONY: install run test lint format demo docker eval migrate email email-loop migration
 
 install:
 	python3 -m venv .venv
@@ -16,6 +16,12 @@ eval:
 migrate:
 	.venv/bin/alembic upgrade head
 
+email:
+	.venv/bin/python -m app.workers.email_poll --once
+
+email-loop:
+	.venv/bin/python -m app.workers.email_poll
+
 migration:
 	.venv/bin/alembic revision --autogenerate -m "$(m)"
 
@@ -24,8 +30,8 @@ lint:
 	.venv/bin/ruff format --check app tests scripts migrations
 
 format:
-	.venv/bin/ruff format app tests
-	.venv/bin/ruff check --fix app tests
+	.venv/bin/ruff format app tests scripts migrations
+	.venv/bin/ruff check --fix app tests scripts migrations
 
 demo:
 	.venv/bin/python scripts/demo.py

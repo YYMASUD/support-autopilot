@@ -51,6 +51,27 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
     bootstrap_admin_name: str = "Owner"
+
+    # --- Email channel --------------------------------------------------------------
+    email_enabled: bool = False
+    email_address: str | None = None
+    email_from_name: str = "Support"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    imap_host: str | None = None
+    imap_port: int = 993
+    imap_username: str | None = None
+    imap_password: str | None = None
+    imap_mailbox: str = "INBOX"
+    imap_ssl: bool = True
+    email_poll_seconds: float = 60.0
+    email_batch_size: int = 20
+    email_mark_seen: bool = True
+    email_timeout_seconds: float = 20.0
     # --- Outbound integrations ----------------------------------------------------
     outbound_webhook_url: str | None = None
     escalation_webhook_url: str | None = None
