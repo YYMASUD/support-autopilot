@@ -140,6 +140,52 @@ class DeliveryService:
             )
         return first
 
+    def enqueue_csat(self, session: Session, ticket: Ticket, url: str) -> OutboundDelivery | None:
+        if not ticket.customer_email:
+            return None
+
+        name = (ticket.customer_name or "").strip() or "there"
+        body = (
+            f"Hi {name},\n\n"
+            "Thanks for letting us help. How did we do?\n\n"
+            f"Rate your support here: {url}\n\n"
+            "It takes 10 seconds and helps us improve.\n\n"
+            f"Best,\n{self.settings.business_name} Support"
+        )
+        payload = {
+            "type": "csat_survey",
+            "ticket_id": ticket.public_id,
+            "to": ticket.customer_email,
+            "subject": "How did we do?",
+            "body": body,
+            "survey_url": url,
+        }
+
+        if ticket.channel == "email" and self.email_available:
+            delivery = OutboundDelivery(
+                ticket_id=ticket.id,
+                kind="survey",
+                transport=c.DELIVERY_TRANSPORT_SMTP,
+                url="smtp",
+                payload=payload,
+                status=c.DELIVERY_PENDING,
+                attempts=0,
+                max_attempts=self.settings.delivery_max_attempts,
+                next_attempt_at=utcnow(),
+            )
+            session.add(delivery)
+            return delivery
+
+        if self.settings.outbound_webhook_url:
+            return self._enqueue(
+                session,
+                ticket,
+                kind="survey",
+                url=self.settings.outbound_webhook_url,
+                payload=payload,
+            )
+        return None
+
     def enqueue_agent_reply(
         self, session: Session, ticket: Ticket, body: str, author: str
     ) -> OutboundDelivery | None:

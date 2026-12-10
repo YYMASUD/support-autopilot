@@ -125,6 +125,25 @@
     </section>
 
     <section class="panel">
+      <h2>Customer satisfaction</h2>
+      {% if survey %}
+        {% if survey.submitted_at %}
+          <p class="csat-stars">
+            {% for i in range(1, 6) %}{% if i <= survey.score %}★{% else %}☆{% endif %}{% endfor %}
+          </p>
+          <p class="muted">{{ survey.score }}/5{% if survey.comment %} · {{ survey.comment }}{% endif %}</p>
+        {% elif survey_link %}
+          <p class="muted">Survey sent. Copy the link if you need to share it:</p>
+          <p class="survey-link"><code>{{ survey_link }}</code></p>
+        {% else %}
+          <p class="muted">Survey created. Set <code>PUBLIC_BASE_URL</code> to send a rating link.</p>
+        {% endif %}
+      {% else %}
+        <p class="muted">A rating survey is created when this ticket is closed.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
       <h2>Deliveries</h2>
       {% if deliveries %}
         <ul class="delivery-list">

@@ -8,6 +8,7 @@ from app import constants as c
 from app.api.deps import get_session, require_admin
 from app.models import Message, Ticket
 from app.schemas import AgentReply, TicketDetail, TicketList, TicketPatch
+from app.services.csat import prepare_survey
 from app.services.serializers import reply_previews, ticket_to_detail, ticket_to_summary
 
 router = APIRouter(prefix="/tickets", tags=["tickets"], dependencies=[Depends(require_admin)])
@@ -92,11 +93,19 @@ async def agent_reply(
 def update_ticket(
     public_id: str,
     payload: TicketPatch,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> TicketDetail:
     ticket = _get_ticket(session, public_id)
     updates = payload.model_dump(exclude_unset=True, exclude_none=True)
     for field, value in updates.items():
         setattr(ticket, field, value)
+    if ticket.status == c.STATUS_CLOSED:
+        prepare_survey(
+            session,
+            ticket,
+            request.app.state.settings,
+            request.app.state.delivery,
+        )
     session.commit()
     return TicketDetail(**ticket_to_detail(session, ticket))

@@ -13,7 +13,7 @@ from sqlalchemy import func, select, text
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
-from app.api import articles, deliveries, replies, stats, tickets, webhooks
+from app.api import articles, csat, deliveries, replies, stats, tickets, webhooks
 from app.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowLimiter
 from app.db import make_engine, make_session_factory
@@ -134,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(deliveries.router)
     app.include_router(stats.router)
     app.include_router(ui_routes.router)
+    app.include_router(csat.router)
 
     @app.get("/", tags=["meta"])
     def root() -> dict:

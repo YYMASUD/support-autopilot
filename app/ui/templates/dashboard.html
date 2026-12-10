@@ -94,4 +94,25 @@
     {% endif %}
   </div>
 </section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Customer satisfaction</h2>
+    <span class="muted">{{ stats.csat.responses }} response{% if stats.csat.responses != 1 %}s{% endif %}</span>
+  </div>
+  {% if stats.csat.responses %}
+    <div class="csat-summary">
+      <strong class="csat-big">{{ "%.1f"|format(stats.csat.avg_score) }}</strong>
+      <span class="muted">/ 5 average</span>
+    </div>
+    <div class="meter"><span style="width: {{ '%.0f'|format(stats.csat.avg_score / 5 * 100) }}%"></span></div>
+    <p class="muted">
+      {{ stats.csat.responses }} response{% if stats.csat.responses != 1 %}s{% endif %}
+      from {{ stats.csat.sent }} survey{% if stats.csat.sent != 1 %}s{% endif %}
+      · {{ "%.0f"|format(stats.csat.response_rate * 100) }}% response rate
+    </p>
+  {% else %}
+    <p class="muted">No feedback yet. A survey is created when a ticket is closed.</p>
+  {% endif %}
+</section>
 {% endblock %}

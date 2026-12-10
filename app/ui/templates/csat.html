@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How did we do? · Support Autopilot</title>
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body class="auth-body">
+  <main class="auth-card csat-card">
+    <div class="brand brand-auth">
+      <span class="brand-mark">SA</span>
+      <span class="brand-text">Support<br>Autopilot</span>
+    </div>
+
+    {% if missing %}
+      <h1>Survey not found</h1>
+      <p class="muted">This feedback link is invalid or has expired.</p>
+    {% elif submitted %}
+      <h1>Thank you</h1>
+      <p class="muted">Your feedback helps us improve.</p>
+      {% if survey.score %}
+        <div class="csat-stars">
+          {% for i in range(1, 6) %}{% if i <= survey.score %}★{% else %}☆{% endif %}{% endfor %}
+        </div>
+        <p class="muted">{{ survey.score }} out of 5</p>
+      {% endif %}
+      {% if survey.comment %}<div class="callout">{{ survey.comment }}</div>{% endif %}
+    {% else %}
+      <h1>How did we do?</h1>
+      <p class="muted">One quick rating helps us improve support for everyone.</p>
+
+      {% for item in flashes %}
+        <div class="flash flash-{{ item.level }}">{{ item.message }}</div>
+      {% endfor %}
+      {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+      <form method="post" action="/csat/{{ survey.token }}" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <fieldset class="rating-fieldset">
+          <legend>Your rating</legend>
+          <div class="rating-options">
+            {% for value, label in [(5, "Excellent"), (4, "Good"), (3, "Okay"), (2, "Poor"), (1, "Very poor")] %}
+              <label class="rating-option">
+                <input type="radio" name="score" value="{{ value }}" required>
+                <span class="rating-score">{{ value }}</span>
+                <span class="rating-label">{{ label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <label>
+          <span>Anything we should know? (optional)</span>
+          <textarea name="comment" rows="4" maxlength="2000" placeholder="Tell us what went well or what to fix…"></textarea>
+        </label>
+
+        <button class="button button-primary" type="submit">Send feedback</button>
+      </form>
+    {% endif %}
+  </main>
+</body>
+</html>

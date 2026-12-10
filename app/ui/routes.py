@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session
 
 from app import constants as c
 from app.api.deps import get_session
-from app.models import Message, OutboundDelivery, ReplyTemplate, Ticket, User, utcnow
+from app.models import (
+    CsatResponse,
+    Message,
+    OutboundDelivery,
+    ReplyTemplate,
+    Ticket,
+    User,
+    utcnow,
+)
+from app.services.csat import prepare_survey, survey_url
 from app.services.reporting import build_stats
 from app.services.serializers import (
     delivery_to_dict,
@@ -234,12 +243,15 @@ def ticket_detail(
             .order_by(OutboundDelivery.id.desc())
         ).all()
     )
+    survey = session.scalar(select(CsatResponse).where(CsatResponse.ticket_id == ticket.id))
     return render(
         request,
         "ticket_detail.html",
         current_user=user,
         ticket=ticket_to_detail(session, ticket),
         deliveries=[delivery_to_dict(delivery) for delivery in deliveries],
+        survey=survey,
+        survey_link=survey_url(request.app.state.settings, survey.token) if survey else None,
     )
 
 
@@ -269,6 +281,8 @@ async def ticket_reply(
     delivery = request.app.state.delivery
     if delivery is not None:
         delivery.enqueue_customer_reply(session, ticket, text, kind="agent_reply", author=user.name)
+    if ticket.status == c.STATUS_CLOSED:
+        prepare_survey(session, ticket, request.app.state.settings, delivery)
     session.commit()
 
     if delivery is not None and request.app.state.settings.delivery_immediate_dispatch:
@@ -301,6 +315,13 @@ def ticket_status(
     if priority in c.PRIORITIES:
         ticket.priority = priority
     ticket.updated_at = utcnow()
+    if ticket.status == c.STATUS_CLOSED:
+        prepare_survey(
+            session,
+            ticket,
+            request.app.state.settings,
+            request.app.state.delivery,
+        )
     session.commit()
     flash(request, "Ticket updated.")
     return RedirectResponse(f"/ui/tickets/{public_id}", status_code=303)

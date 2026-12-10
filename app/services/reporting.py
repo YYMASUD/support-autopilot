@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import constants as c
-from app.models import Classification, OutboundDelivery, Ticket, utcnow
+from app.models import Classification, CsatResponse, OutboundDelivery, Ticket, utcnow
 
 
 def build_stats(session: Session) -> dict:
@@ -33,6 +33,14 @@ def build_stats(session: Session) -> dict:
             )
         ).all()
     )
+    csat_sent = session.scalar(select(func.count(CsatResponse.id))) or 0
+    csat_responses = (
+        session.scalar(
+            select(func.count(CsatResponse.id)).where(CsatResponse.submitted_at.is_not(None))
+        )
+        or 0
+    )
+    csat_average = session.scalar(select(func.avg(CsatResponse.score)))
 
     auto_replied = by_status.get(c.STATUS_AUTO_REPLIED, 0)
     needs_human = by_status.get(c.STATUS_NEEDS_HUMAN, 0)
@@ -49,4 +57,10 @@ def build_stats(session: Session) -> dict:
         "avg_confidence": round(float(avg_confidence or 0), 3),
         "avg_classification_ms": round(float(avg_latency or 0), 2),
         "deliveries": deliveries_by_status,
+        "csat": {
+            "sent": csat_sent,
+            "responses": csat_responses,
+            "response_rate": round(csat_responses / csat_sent, 3) if csat_sent else 0.0,
+            "avg_score": round(float(csat_average), 2) if csat_average is not None else 0.0,
+        },
     }

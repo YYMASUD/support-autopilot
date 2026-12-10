@@ -58,6 +58,8 @@ model-generated prose.** The model cannot invent a refund policy.
   loop prevention, and attachment-safe parsing.
 - **Slack/Telegram alerts** — rich escalation cards with a direct inbox link and
   the same retry/outbox guarantees.
+- **CSAT surveys** — automatic rating link on close, public feedback page, and
+  satisfaction metrics on the dashboard.
 - **Real order status** — optional lookup endpoint enriches or blocks
   “where is my order?” replies; the bot never guesses.
 - **Knowledge base** — grounded FAQ answers for shipping and product questions,
@@ -69,7 +71,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 120 tests, ~88% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 125 tests, ~88% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -171,6 +173,8 @@ Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
 | `GET` | `/articles` | List knowledge-base articles |
 | `PUT` | `/articles/{slug}` | Upsert a knowledge-base article |
 | `GET` | `/stats` | Auto-reply and escalation metrics |
+| `GET` | `/csat/{token}` | Public satisfaction survey page |
+| `POST` | `/csat/{token}` | Submit a satisfaction rating |
 | `GET` | `/deliveries` | Inspect outbound delivery attempts |
 | `POST` | `/deliveries/{id}/retry` | Retry a failed delivery |
 | `GET` | `/health` | Database + provider health |
@@ -554,6 +558,30 @@ to every response. Webhook requests are limited per IP and capped by
 
 ---
 
+## CSAT surveys
+
+Closing a ticket creates one satisfaction survey for that ticket. Set
+`PUBLIC_BASE_URL` so links are absolute:
+
+```bash
+PUBLIC_BASE_URL=https://support.shop.example
+```
+
+- Email tickets with SMTP configured get a survey email queued through the
+  durable outbox.
+- Other channels get a `csat_survey` event on `OUTBOUND_WEBHOOK_URL`, so your
+  chat/email sender can deliver the link.
+- The public page `/csat/{token}` asks for a 1–5 rating and an optional comment.
+- Tokens are random, one response per ticket, and repeat submissions never
+  overwrite the first.
+- The inbox dashboard and `/stats` show response count, response rate, and
+  average score.
+
+If `PUBLIC_BASE_URL` is unset, the survey row is still created and the link is
+shown on the ticket detail page for manual use.
+
+---
+
 ## Slack and Telegram alerts
 
 Escalations can fan out to a Slack channel and a Telegram chat in addition to
@@ -683,6 +711,7 @@ app/
     evaluation.py    golden-set metrics
     knowledge.py     article retrieval and grounded replies
     order_lookup.py  HTTP order-status adapter
+    csat.py          surveys, one-response rules, satisfaction stats
     reporting.py     dashboard and stats queries
     users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
@@ -690,7 +719,7 @@ app/
   email/             IMAP poller, SMTP sender, parser, ingestor
   workers/           email poll worker
   ui/                Jinja2 inbox, routes, templates, static assets
-  api/               webhook, tickets, replies, articles, deliveries, stats
+  api/               webhook, tickets, replies, articles, csat, deliveries, stats
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
