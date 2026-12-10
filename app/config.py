@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     email_batch_size: int = 20
     email_mark_seen: bool = True
     email_timeout_seconds: float = 20.0
+
+    # --- Order lookup ---------------------------------------------------------------
+    order_lookup_url: str | None = None
+    order_lookup_token: str | None = None
+    order_lookup_timeout_seconds: float = 5.0
+
+    # --- Knowledge base -------------------------------------------------------------
+    knowledge_enabled: bool = True
+    knowledge_min_score: float = 0.5
     # --- Outbound integrations ----------------------------------------------------
     outbound_webhook_url: str | None = None
     escalation_webhook_url: str | None = None

@@ -19,6 +19,7 @@ async def poll_once(
     classifier: Classifier,
     delivery: DeliveryService,
     poller: ImapPoller | None = None,
+    order_lookup=None,
 ) -> dict[str, int]:
     poller = poller or ImapPoller(settings)
     batch = await asyncio.to_thread(poller.fetch, settings.email_batch_size)
@@ -47,6 +48,7 @@ async def poll_once(
                     classifier=classifier,
                     settings=settings,
                     delivery=delivery,
+                    order_lookup=order_lookup,
                 ).ingest(email)
 
             if result.duplicate:
@@ -76,11 +78,19 @@ async def poll_forever(
     session_factory,
     classifier: Classifier,
     delivery: DeliveryService,
+    order_lookup=None,
 ) -> None:
     poller = ImapPoller(settings)
     while True:
         try:
-            stats = await poll_once(settings, session_factory, classifier, delivery, poller)
+            stats = await poll_once(
+                settings,
+                session_factory,
+                classifier,
+                delivery,
+                poller,
+                order_lookup=order_lookup,
+            )
             if stats["fetched"]:
                 logger.info("Email poll: %s", stats)
         except asyncio.CancelledError:

@@ -137,3 +137,21 @@ class DeliveryList(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class ArticleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    slug: str
+    title: str
+    body: str
+    tags: str
+    active: bool
+    updated_at: datetime
+
+
+class ArticleUpsert(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=20000)
+    tags: str = Field(default="", max_length=255)
+    active: bool = True

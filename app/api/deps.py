@@ -24,6 +24,7 @@ def get_pipeline(request: Request, session: Session = Depends(get_session)) -> S
         classifier=request.app.state.classifier,
         settings=request.app.state.settings,
         delivery=request.app.state.delivery,
+        order_lookup=request.app.state.order_lookup,
     )
 
 

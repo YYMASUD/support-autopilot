@@ -34,11 +34,13 @@ class EmailIngestor:
         classifier: Classifier,
         settings: Settings,
         delivery: DeliveryService | None = None,
+        order_lookup=None,
     ):
         self.session = session
         self.classifier = classifier
         self.settings = settings
         self.delivery = delivery
+        self.order_lookup = order_lookup
 
     async def ingest(self, email: InboundEmail) -> EmailIngestResult:
         existing = self.session.scalar(
@@ -56,6 +58,7 @@ class EmailIngestor:
             classifier=self.classifier,
             settings=self.settings,
             delivery=self.delivery,
+            order_lookup=self.order_lookup,
         )
         payload = InboundMessage(
             channel="email",

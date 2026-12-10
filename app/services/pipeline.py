@@ -20,6 +20,12 @@ from app.metrics import metrics
 from app.models import Classification, Message, ReplyTemplate, Ticket, utcnow
 from app.schemas import InboundMessage
 from app.services.delivery import DeliveryService
+from app.services.knowledge import (
+    KNOWLEDGE_AUTO_CATEGORIES,
+    build_knowledge_reply,
+    find_knowledge_match,
+)
+from app.services.order_lookup import OrderInfo, OrderLookup
 from app.services.serializers import latest_classification
 
 logger = logging.getLogger(__name__)
@@ -41,11 +47,13 @@ class SupportPipeline:
         classifier: Classifier,
         settings: Settings,
         delivery: DeliveryService | None = None,
+        order_lookup: OrderLookup | None = None,
     ):
         self.session = session
         self.classifier = classifier
         self.settings = settings
         self.delivery = delivery
+        self.order_lookup = order_lookup
 
     async def handle_inbound(
         self, payload: InboundMessage, idempotency_key: str | None = None
@@ -105,6 +113,19 @@ class SupportPipeline:
         self.session.flush()
 
         result, failure, latency_ms = await self._classify(text, payload)
+
+        lookup_info: OrderInfo | None = None
+        lookup_failure: str | None = None
+        if self.order_lookup is not None and result.category == c.ORDER_STATUS and result.order_id:
+            try:
+                lookup_info = await self.order_lookup.lookup(result.order_id, ticket.customer_email)
+            except Exception:
+                lookup_failure = "order_lookup_error"
+                logger.exception("Order lookup failed ticket=%s", ticket.public_id)
+            else:
+                if lookup_info is None:
+                    lookup_failure = "order_lookup_failed"
+
         template = self.session.scalar(
             select(ReplyTemplate).where(ReplyTemplate.category == result.category)
         )
@@ -115,25 +136,51 @@ class SupportPipeline:
             settings=self.settings,
             previous_contacts=previous_contacts,
         )
+        if lookup_failure is not None:
+            decision = Decision(
+                auto_reply=False,
+                reasons=decision.reasons + (lookup_failure,),
+                priority=decision.priority,
+            )
+
+        knowledge_match = None
+        if (
+            decision.auto_reply
+            and self.settings.knowledge_enabled
+            and result.category in KNOWLEDGE_AUTO_CATEGORIES
+        ):
+            knowledge_match = find_knowledge_match(
+                self.session, text, self.settings.knowledge_min_score
+            )
 
         reply_body: str | None = None
         if decision.auto_reply and template is not None:
-            try:
-                reply_body = render(
-                    template.body_template,
-                    build_context(ticket, result, self.settings),
+            if knowledge_match is not None:
+                reply_body = build_knowledge_reply(
+                    knowledge_match.article,
+                    ticket.customer_name or "there",
+                    self.settings.business_name,
                 )
-            except MissingTemplateData as exc:
-                decision = Decision(
-                    auto_reply=False,
-                    reasons=decision.reasons + ("missing_template_data",),
-                    priority=decision.priority,
-                )
-                logger.warning(
-                    "Template missing data ticket=%s fields=%s",
-                    ticket.public_id,
-                    sorted(exc.missing),
-                )
+            else:
+                try:
+                    reply_body = render(
+                        template.body_template,
+                        build_context(ticket, result, self.settings),
+                    )
+                except MissingTemplateData as exc:
+                    decision = Decision(
+                        auto_reply=False,
+                        reasons=decision.reasons + ("missing_template_data",),
+                        priority=decision.priority,
+                    )
+                    logger.warning(
+                        "Template missing data ticket=%s fields=%s",
+                        ticket.public_id,
+                        sorted(exc.missing),
+                    )
+
+            if reply_body is not None and lookup_info is not None:
+                reply_body = f"{lookup_info.summary()}\n\n{reply_body}"
 
         ticket.category = result.category
         ticket.priority = decision.priority
@@ -152,6 +199,17 @@ class SupportPipeline:
         else:
             ticket.status = c.STATUS_NEEDS_HUMAN
 
+        raw_json = (
+            {"error": failure, "provider": self.classifier.name} if failure else result.model_dump()
+        )
+        if lookup_info is not None:
+            raw_json["order_lookup"] = lookup_info.to_dict()
+        if lookup_failure is not None:
+            raw_json["order_lookup_failure"] = lookup_failure
+        if knowledge_match is not None:
+            raw_json["knowledge_article"] = knowledge_match.article.slug
+            raw_json["knowledge_score"] = knowledge_match.score
+
         self.session.add(
             Classification(
                 message_id=inbound.id,
@@ -166,11 +224,7 @@ class SupportPipeline:
                 language=(result.language or "en")[:16],
                 model=self.classifier.name,
                 latency_ms=latency_ms,
-                raw_json=(
-                    {"error": failure, "provider": self.classifier.name}
-                    if failure
-                    else result.model_dump()
-                ),
+                raw_json=raw_json,
             )
         )
 

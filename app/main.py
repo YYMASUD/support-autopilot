@@ -13,7 +13,7 @@ from sqlalchemy import func, select, text
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
-from app.api import deliveries, replies, stats, tickets, webhooks
+from app.api import articles, deliveries, replies, stats, tickets, webhooks
 from app.config import Settings, get_settings
 from app.core.rate_limit import SlidingWindowLimiter
 from app.db import make_engine, make_session_factory
@@ -24,7 +24,8 @@ from app.middleware import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from app.models import Base, OutboundDelivery, Ticket
 from app.providers import build_classifier
 from app.services.delivery import DeliveryService, delivery_worker
-from app.services.seed import seed_reply_templates
+from app.services.order_lookup import build_order_lookup
+from app.services.seed import seed_knowledge_articles, seed_reply_templates
 from app.services.users import ensure_bootstrap_admin
 from app.ui import routes as ui_routes
 from app.ui.templating import STATIC_DIR
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     classifier = build_classifier(settings)
     email_sender = EmailSender(settings) if settings.email_enabled else None
     delivery = DeliveryService(settings, session_factory, email_sender=email_sender)
+    order_lookup = build_order_lookup(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -70,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             Base.metadata.create_all(bind=engine)
         with session_factory() as session:
             seed_reply_templates(session)
+            seed_knowledge_articles(session)
             ensure_bootstrap_admin(session, settings)
         worker_task = None
         if settings.delivery_worker_enabled:
@@ -91,6 +94,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             closer = getattr(classifier, "aclose", None)
             if closer is not None:
                 await closer()
+            lookup_closer = getattr(order_lookup, "aclose", None)
+            if lookup_closer is not None:
+                await lookup_closer()
             await delivery.aclose()
             engine.dispose()
 
@@ -105,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = session_factory
     app.state.classifier = classifier
     app.state.delivery = delivery
+    app.state.order_lookup = order_lookup
     app.state.rate_limiter = SlidingWindowLimiter(settings.rate_limit_per_minute)
     app.state.login_limiter = SlidingWindowLimiter(10)
     app.add_middleware(
@@ -123,6 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(webhooks.router)
     app.include_router(tickets.router)
     app.include_router(replies.router)
+    app.include_router(articles.router)
     app.include_router(deliveries.router)
     app.include_router(stats.router)
     app.include_router(ui_routes.router)

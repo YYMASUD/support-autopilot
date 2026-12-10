@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import constants as c
-from app.models import ReplyTemplate
+from app.models import KnowledgeArticle, ReplyTemplate
 
 # category -> (auto_send, body). Auto-send is a second switch on top of the
 # category allowlist; both must agree before anything is sent automatically.
@@ -97,6 +97,59 @@ Best,
 
 PLACEHOLDERS = ["customer_name", "order_id", "business_name", "business_hours", "support_email"]
 
+# Small, safe knowledge base seeded on first start. Admins can edit or deactivate
+# articles through /articles without redeploying.
+KNOWLEDGE_ARTICLES: list[dict[str, str]] = [
+    {
+        "slug": "shipping-times",
+        "title": "Shipping times and delivery estimates",
+        "tags": "shipping delivery times international",
+        "body": (
+            "Standard delivery usually takes 3-5 business days after dispatch. "
+            "International orders can take 7-14 business days. You will receive a "
+            "tracking link as soon as your parcel ships."
+        ),
+    },
+    {
+        "slug": "tracking-your-parcel",
+        "title": "Tracking your parcel",
+        "tags": "tracking parcel carrier",
+        "body": (
+            "When your order ships we email a tracking link. It can take up to 24 "
+            "hours for the carrier to show the first scan. If tracking has not "
+            "updated after 48 hours, reply and we will investigate."
+        ),
+    },
+    {
+        "slug": "sizing-and-fit",
+        "title": "Sizing and fit",
+        "tags": "size sizing fit measurements",
+        "body": (
+            "Our sizes run true to standard measurements. Each product page has a "
+            "size chart with chest, waist, and length measurements. If you are "
+            "between sizes, we recommend sizing up."
+        ),
+    },
+    {
+        "slug": "materials-and-care",
+        "title": "Materials and care",
+        "tags": "material materials care washing fabric",
+        "body": (
+            "Product pages list the materials for each item. Most apparel is machine "
+            "washable at 30 degrees; check the care label inside the item before washing."
+        ),
+    },
+    {
+        "slug": "stock-and-restocks",
+        "title": "Stock and restocks",
+        "tags": "stock restock availability waitlist",
+        "body": (
+            "If an item is out of stock, join the waitlist on the product page. We "
+            "restock popular sizes every 2-3 weeks and email the waitlist first."
+        ),
+    },
+]
+
 
 def seed_reply_templates(session: Session) -> None:
     """Insert missing templates without overwriting edits made by the shop owner."""
@@ -110,6 +163,23 @@ def seed_reply_templates(session: Session) -> None:
                 category=category,
                 body_template=body,
                 auto_send=auto_send,
+                active=True,
+            )
+        )
+    session.commit()
+
+
+def seed_knowledge_articles(session: Session) -> None:
+    existing = set(session.scalars(select(KnowledgeArticle.slug)))
+    for item in KNOWLEDGE_ARTICLES:
+        if item["slug"] in existing:
+            continue
+        session.add(
+            KnowledgeArticle(
+                slug=item["slug"],
+                title=item["title"],
+                body=item["body"],
+                tags=item["tags"],
                 active=True,
             )
         )

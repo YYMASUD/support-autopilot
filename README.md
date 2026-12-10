@@ -56,6 +56,10 @@ model-generated prose.** The model cannot invent a refund policy.
   and post escalations to Slack, a queue, or an on-call tool.
 - **Email channel** — IMAP polling, SMTP replies, threaded conversations,
   loop prevention, and attachment-safe parsing.
+- **Real order status** — optional lookup endpoint enriches or blocks
+  “where is my order?” replies; the bot never guesses.
+- **Knowledge base** — grounded FAQ answers for shipping and product questions,
+  editable without a redeploy.
 - **Audit trail** — every classification stores model, confidence, latency,
   reasons, and the raw output.
 - **Stats endpoint** — auto-reply rate, escalation rate, category mix, latency.
@@ -63,7 +67,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 106 tests, ~87% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 118 tests, ~88% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -162,6 +166,8 @@ Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
 | `PATCH` | `/tickets/{public_id}` | Change status / category / priority |
 | `GET` | `/replies` | List canned reply templates |
 | `PUT` | `/replies/{category}` | Edit a template or its auto-send switch |
+| `GET` | `/articles` | List knowledge-base articles |
+| `PUT` | `/articles/{slug}` | Upsert a knowledge-base article |
 | `GET` | `/stats` | Auto-reply and escalation metrics |
 | `GET` | `/deliveries` | Inspect outbound delivery attempts |
 | `POST` | `/deliveries/{id}/retry` | Retry a failed delivery |
@@ -312,6 +318,10 @@ All settings are environment variables (see `.env.example`).
 | `IMAP_HOST` / `IMAP_PORT` | — / `993` | Inbound mailbox |
 | `IMAP_MAILBOX` | `INBOX` | Mailbox to poll |
 | `EMAIL_POLL_SECONDS` | `60` | Poll interval |
+| `ORDER_LOOKUP_URL` | — | JSON order-status adapter |
+| `ORDER_LOOKUP_TOKEN` | — | Bearer token for lookup |
+| `KNOWLEDGE_ENABLED` | `true` | Enable article retrieval |
+| `KNOWLEDGE_MIN_SCORE` | `0.5` | Minimum match score for auto-replies |
 | `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
 | `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
@@ -382,6 +392,84 @@ How inbound mail is handled:
 
 For Gmail or Microsoft 365, use an app password (or an OAuth adapter in a
 future phase); the standard IMAP/SMTP endpoints work unchanged.
+
+---
+
+## Order lookup
+
+Set `ORDER_LOOKUP_URL` to connect a small JSON endpoint that fronts Shopify,
+WooCommerce, Stripe, or your ERP:
+
+```bash
+ORDER_LOOKUP_URL=https://ops.example.com/orders/lookup
+ORDER_LOOKUP_TOKEN=shared-bearer-token
+```
+
+Request:
+
+```json
+{"order_id": "12345", "email": "sam@example.com"}
+```
+
+Response (either shape works):
+
+```json
+{
+  "found": true,
+  "order": {
+    "order_id": "12345",
+    "status": "Shipped",
+    "carrier": "DHL",
+    "tracking_number": "TRK-9988",
+    "tracking_url": "https://carrier.example/TRK-9988",
+    "estimated_delivery": "12 Dec 2026"
+  }
+}
+```
+
+Behavior:
+
+- Only runs for `order_status` with an extracted order ID.
+- On success, the reply is prefixed with the concrete status, carrier, tracking,
+  and ETA. The editable canned template still provides the greeting and guidance.
+- `404`, `{"found": false}`, or a missing status → escalate with
+  `order_lookup_failed`.
+- Timeout, bad JSON, or a 5xx → escalate with `order_lookup_error`.
+- If no URL is configured, the generic order-status template is used as before.
+
+The lookup result is stored in the classification audit (`raw_json.order_lookup`),
+and failures never produce a guessed answer.
+
+---
+
+## Knowledge base
+
+Five safe articles are seeded on first start (shipping times, tracking, sizing,
+materials, restocks). Retrieval is keyword-based, local, and deterministic; no
+embeddings or external service is required.
+
+For `shipping_info` and `product_question`, a strong article match replaces the
+generic template with the article body, wrapped in a greeting and signature. The
+normal policy checks still run first. Below `KNOWLEDGE_MIN_SCORE` (default `0.5`)
+the template is used. Articles are never auto-sent for refunds, billing, account,
+complaint, or `other` categories.
+
+Manage articles through the API:
+
+```bash
+curl -X PUT http://127.0.0.1:8000/articles/warranty-policy \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Key: dev-admin-key' \
+  -d '{
+    "title": "Warranty policy",
+    "body": "All products include a 12-month warranty.",
+    "tags": "warranty guarantee",
+    "active": true
+  }'
+```
+
+Set `KNOWLEDGE_ENABLED=false` to disable retrieval entirely. Deactivated articles
+are ignored by both retrieval and the API response.
 
 ---
 
@@ -490,13 +578,13 @@ rather than sending a half-filled message.
 ```
 
 The suite covers the decision table, renderer, heuristic classifier, LLM
-provider (mocked HTTP), evaluation metrics, durable delivery retries, email
-parsing/threading/loop prevention, IMAP polling, SMTP MIME headers, rate
-limiting, request limits, inbox authentication/CSRF/XSS, and the full HTTP flow:
-auto-reply, escalation, idempotency, auth, human replies, template editing,
-stats, and fail-closed behavior. No network or API key is required. CI
-additionally applies the Alembic migration and runs an end-to-end test against
-PostgreSQL.
+provider (mocked HTTP), evaluation metrics, durable delivery retries, order
+lookup adapters, knowledge retrieval, email parsing/threading/loop prevention,
+IMAP polling, SMTP MIME headers, rate limiting, request limits, inbox
+authentication/CSRF/XSS, and the full HTTP flow: auto-reply, escalation,
+idempotency, auth, human replies, template editing, stats, and fail-closed
+behavior. No network or API key is required. CI additionally applies the
+Alembic migration and runs an end-to-end test against PostgreSQL.
 
 ```bash
 .venv/bin/ruff check app tests
@@ -566,6 +654,8 @@ app/
     pipeline.py      normalize → classify → decide → persist
     delivery.py      durable outbound outbox + retries + HMAC + SMTP
     evaluation.py    golden-set metrics
+    knowledge.py     article retrieval and grounded replies
+    order_lookup.py  HTTP order-status adapter
     reporting.py     dashboard and stats queries
     users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
@@ -573,11 +663,11 @@ app/
   email/             IMAP poller, SMTP sender, parser, ingestor
   workers/           email poll worker
   ui/                Jinja2 inbox, routes, templates, static assets
-  api/               webhook, tickets, replies, deliveries, stats
+  api/               webhook, tickets, replies, articles, deliveries, stats
   cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               106 tests, ~87% coverage
+tests/               118 tests, ~88% coverage
 scripts/demo.py      offline demo
 ```
 
