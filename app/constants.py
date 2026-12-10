@@ -8,7 +8,6 @@ STATUS_AUTO_REPLIED = "auto_replied"
 STATUS_NEEDS_HUMAN = "needs_human"
 STATUS_OPEN = "open"
 STATUS_CLOSED = "closed"
-
 TICKET_STATUSES = (
     STATUS_RECEIVED,
     STATUS_AUTO_REPLIED,
@@ -16,6 +15,9 @@ TICKET_STATUSES = (
     STATUS_OPEN,
     STATUS_CLOSED,
 )
+
+USER_ROLES = ("owner", "agent")
+PRIORITIES = ("low", "normal", "high")
 
 # --- Outbound delivery lifecycle ---------------------------------------------
 DELIVERY_PENDING = "pending"

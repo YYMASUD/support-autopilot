@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import secrets
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
+from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
 from app.api import deliveries, replies, stats, tickets, webhooks
@@ -20,6 +24,9 @@ from app.models import Base, OutboundDelivery, Ticket
 from app.providers import build_classifier
 from app.services.delivery import DeliveryService, delivery_worker
 from app.services.seed import seed_reply_templates
+from app.services.users import ensure_bootstrap_admin
+from app.ui import routes as ui_routes
+from app.ui.templating import STATIC_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +38,19 @@ deterministic decision layer. Only simple, high-confidence questions in
 allowlisted categories receive a canned reply. Everything else is stored and
 escalated to a human with the reasons attached.
 """
+
+
+def _session_secret(settings: Settings) -> str:
+    if settings.session_secret:
+        return settings.session_secret
+    if settings.admin_api_key:
+        # Stable across restarts without requiring a second secret to be configured.
+        return hashlib.sha256(f"support-session:{settings.admin_api_key}".encode()).hexdigest()
+    logger.warning(
+        "SESSION_SECRET is not set; using an ephemeral secret. "
+        "Sessions will be invalidated on restart."
+    )
+    return secrets.token_urlsafe(48)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -48,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             Base.metadata.create_all(bind=engine)
         with session_factory() as session:
             seed_reply_templates(session)
+            ensure_bootstrap_admin(session, settings)
         worker_task = None
         if settings.delivery_worker_enabled:
             worker_task = asyncio.create_task(
@@ -83,14 +104,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.classifier = classifier
     app.state.delivery = delivery
     app.state.rate_limiter = SlidingWindowLimiter(settings.rate_limit_per_minute)
+    app.state.login_limiter = SlidingWindowLimiter(10)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=_session_secret(settings),
+        session_cookie="support_session",
+        max_age=settings.session_max_age_seconds,
+        same_site="lax",
+        https_only=settings.session_https_only,
+    )
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(SecurityHeadersMiddleware)
+
+    app.mount("/ui/static", StaticFiles(directory=str(STATIC_DIR)), name="ui-static")
 
     app.include_router(webhooks.router)
     app.include_router(tickets.router)
     app.include_router(replies.router)
     app.include_router(deliveries.router)
     app.include_router(stats.router)
+    app.include_router(ui_routes.router)
 
     @app.get("/", tags=["meta"])
     def root() -> dict:
@@ -99,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "provider": classifier.name,
             "docs": "/docs",
+            "inbox": "/ui",
         }
 
     @app.get("/health", tags=["meta"])

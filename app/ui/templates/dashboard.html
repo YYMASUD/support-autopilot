@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Support Autopilot{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">Overview</p>
+    <h1>Good to see you, {{ current_user.name }}</h1>
+    <p class="muted">What needs attention right now.</p>
+  </div>
+  <a class="button button-secondary" href="/ui/tickets?status=needs_human">Open human queue</a>
+</header>
+
+<section class="stat-grid">
+  <a class="stat-card stat-danger" href="/ui/tickets?status=needs_human">
+    <span class="stat-label">Needs human</span>
+    <strong class="stat-value">{{ stats.needs_human }}</strong>
+    <span class="stat-hint">Tickets waiting for a person</span>
+  </a>
+  <a class="stat-card" href="/ui/tickets?status=auto_replied">
+    <span class="stat-label">Auto-replied</span>
+    <strong class="stat-value">{{ stats.auto_replied }}</strong>
+    <span class="stat-hint">{{ "%.0f"|format(stats.auto_reply_rate * 100) }}% of all tickets</span>
+  </a>
+  <div class="stat-card">
+    <span class="stat-label">Last 24 hours</span>
+    <strong class="stat-value">{{ stats.last_24h }}</strong>
+    <span class="stat-hint">{{ stats.total_tickets }} tickets total</span>
+  </div>
+  <a class="stat-card {% if dead_letters %}stat-danger{% endif %}" href="/ui/settings">
+    <span class="stat-label">Delivery health</span>
+    <strong class="stat-value">{{ pending_deliveries }} / {{ dead_letters }}</strong>
+    <span class="stat-hint">pending / dead-letter</span>
+  </a>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Recent tickets</h2>
+    <a class="text-link" href="/ui/tickets">View all →</a>
+  </div>
+  {% if recent %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Subject</th>
+            <th>Customer</th>
+            <th>Category</th>
+            <th>Status</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in recent %}
+            <tr>
+              <td><a class="row-link" href="/ui/tickets/{{ t.public_id }}">{{ t.subject or "(no subject)" }}</a></td>
+              <td>{{ t.customer_email or "anonymous" }}</td>
+              <td>{{ t.category|category_label }}</td>
+              <td><span class="badge {{ STATUS_CLASSES[t.status] }}">{{ t.status|status_label }}</span></td>
+              <td class="muted">{{ t.created_at|shortdatetime }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No tickets yet</h3>
+      <p>Send a message to <code>POST /webhooks/inbound</code> and it will appear here.</p>
+    </div>
+  {% endif %}
+</section>
+
+<section class="panel split-panel">
+  <div>
+    <h2>Auto-reply performance</h2>
+    <p class="muted">Average classification confidence: <strong>{{ "%.0f"|format(stats.avg_confidence * 100) }}%</strong></p>
+    <div class="meter"><span style="width: {{ '%.0f'|format(stats.avg_confidence * 100) }}%"></span></div>
+    <p class="muted">Average classification time: <strong>{{ stats.avg_classification_ms }} ms</strong></p>
+  </div>
+  <div>
+    <h2>Category mix</h2>
+    {% if stats.by_category %}
+      <ul class="category-list">
+        {% for category, count in stats.by_category.items() %}
+          <li>
+            <span>{{ category|category_label }}</span>
+            <strong>{{ count }}</strong>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No classifications yet.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 120
     max_request_bytes: int = 1_048_576
 
+    # --- Agent inbox UI ------------------------------------------------------------
+    session_secret: str | None = None
+    session_https_only: bool = False
+    session_max_age_seconds: int = 28800
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: str | None = None
+    bootstrap_admin_name: str = "Owner"
     # --- Outbound integrations ----------------------------------------------------
     outbound_webhook_url: str | None = None
     escalation_webhook_url: str | None = None

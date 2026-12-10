@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Tickets · Support Autopilot{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">Inbox</p>
+    <h1>Tickets</h1>
+    <p class="muted">{{ total }} ticket{% if total != 1 %}s{% endif %} match these filters.</p>
+  </div>
+</header>
+
+<form class="filters panel" method="get" action="/ui/tickets"
+      hx-get="/ui/tickets" hx-target="#ticket-results" hx-select="#ticket-results" hx-push-url="true">
+  <label class="filter-search">
+    <span>Search</span>
+    <input type="search" name="q" value="{{ filters.q }}" placeholder="Subject, customer, message…">
+  </label>
+  <label>
+    <span>Status</span>
+    <select name="status">
+      <option value="">Any</option>
+      {% for value in TICKET_STATUSES %}
+        <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ STATUS_LABELS[value] }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    <span>Category</span>
+    <select name="category">
+      <option value="">Any</option>
+      {% for value in CATEGORIES %}
+        <option value="{{ value }}" {% if filters.category == value %}selected{% endif %}>{{ CATEGORY_LABELS[value] }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    <span>Priority</span>
+    <select name="priority">
+      <option value="">Any</option>
+      {% for value in PRIORITIES %}
+        <option value="{{ value }}" {% if filters.priority == value %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <div class="filter-actions">
+    <button class="button button-primary" type="submit">Apply</button>
+    <a class="button button-ghost" href="/ui/tickets">Reset</a>
+  </div>
+</form>
+
+<div id="ticket-results">
+  <section class="panel">
+    {% if tickets %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Customer</th>
+              <th>Category</th>
+              <th>Status</th>
+              <th>Priority</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in tickets %}
+              <tr>
+                <td>
+                  <a class="row-link" href="/ui/tickets/{{ t.public_id }}">{{ t.subject or "(no subject)" }}</a>
+                  {% if t.reply_preview %}
+                    <div class="row-preview">{{ t.reply_preview[:100] }}{% if t.reply_preview|length > 100 %}…{% endif %}</div>
+                  {% endif %}
+                </td>
+                <td>{{ t.customer_email or "anonymous" }}</td>
+                <td>{{ t.category|category_label }}</td>
+                <td><span class="badge {{ STATUS_CLASSES[t.status] }}">{{ t.status|status_label }}</span></td>
+                <td><span class="badge {{ PRIORITY_CLASSES.get(t.priority, 'badge-neutral') }}">{{ t.priority }}</span></td>
+                <td class="muted">{{ t.created_at|shortdatetime }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if pages > 1 %}
+        <nav class="pagination">
+          {% if page > 1 %}
+            <a class="button button-ghost" href="/ui/tickets?page={{ page - 1 }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&q={{ filters.q|urlencode }}">← Previous</a>
+          {% endif %}
+          <span class="muted">Page {{ page }} of {{ pages }}</span>
+          {% if page < pages %}
+            <a class="button button-ghost" href="/ui/tickets?page={{ page + 1 }}&status={{ filters.status }}&category={{ filters.category }}&priority={{ filters.priority }}&q={{ filters.q|urlencode }}">Next →</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <div class="empty-state">
+        <h3>No tickets match</h3>
+        <p>Try clearing filters, or wait for the next inbound message.</p>
+        <a class="button button-secondary" href="/ui/tickets">Clear filters</a>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

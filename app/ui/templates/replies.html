@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Reply templates · Support Autopilot{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">Automation</p>
+    <h1>Reply templates</h1>
+    <p class="muted">
+      Auto-send only fires for <code>order_status</code>, <code>shipping_info</code>, and
+      <code>product_question</code>. The policy engine still checks confidence, urgency,
+      sentiment, and required details.
+    </p>
+  </div>
+</header>
+
+<div class="template-grid">
+  {% for template in templates %}
+    <section class="panel template-card">
+      <div class="panel-header">
+        <h2>{{ template.category|category_label }}</h2>
+        <div class="badge-row">
+          {% if template.auto_send %}
+            <span class="badge badge-success">auto-send on</span>
+          {% else %}
+            <span class="badge badge-muted">auto-send off</span>
+          {% endif %}
+          {% if not template.active %}<span class="badge badge-danger">inactive</span>{% endif %}
+        </div>
+      </div>
+
+      <form method="post" action="/ui/replies/{{ template.category }}" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>
+          <span>Body</span>
+          <textarea name="body_template" rows="9" required>{{ template.body_template }}</textarea>
+        </label>
+        <div class="form-row">
+          <label class="checkbox">
+            <input type="checkbox" name="auto_send" {% if template.auto_send %}checked{% endif %}>
+            Allow auto-send
+          </label>
+          <label class="checkbox">
+            <input type="checkbox" name="active" {% if template.active %}checked{% endif %}>
+            Template active
+          </label>
+          <button class="button button-secondary" type="submit">Save</button>
+        </div>
+      </form>
+
+      <p class="muted placeholders">
+        Placeholders: <code>{{ "{{" }}customer_name{{ "}}" }}</code>,
+        <code>{{ "{{" }}order_id{{ "}}" }}</code>,
+        <code>{{ "{{" }}business_name{{ "}}" }}</code>,
+        <code>{{ "{{" }}business_hours{{ "}}" }}</code>,
+        <code>{{ "{{" }}support_email{{ "}}" }}</code>.
+      </p>
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -64,9 +64,10 @@ def get_ticket(public_id: str, session: Session = Depends(get_session)) -> Ticke
 
 
 @router.post("/{public_id}/reply", response_model=TicketDetail)
-def agent_reply(
+async def agent_reply(
     public_id: str,
     payload: AgentReply,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> TicketDetail:
     ticket = _get_ticket(session, public_id)
@@ -76,7 +77,14 @@ def agent_reply(
 
     session.add(Message(ticket_id=ticket.id, direction="out", author="agent", body=body))
     ticket.status = c.STATUS_OPEN
+    delivery = request.app.state.delivery
+    if delivery is not None:
+        delivery.enqueue_agent_reply(session, ticket, body, author="agent")
     session.commit()
+
+    if delivery is not None and request.app.state.settings.delivery_immediate_dispatch:
+        await delivery.dispatch_due(limit=5)
+
     return TicketDetail(**ticket_to_detail(session, ticket))
 
 

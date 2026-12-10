@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Support Autopilot{% endblock %}
+{% block content %}
+<section class="panel empty-state">
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ message }}</p>
+  <a class="button button-secondary" href="/ui">Back to dashboard</a>
+</section>
+{% endblock %}

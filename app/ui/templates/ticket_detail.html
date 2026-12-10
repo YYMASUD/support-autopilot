@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}{{ ticket.subject or "Ticket" }} · Support Autopilot{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <a class="text-link" href="/ui/tickets">← Back to tickets</a>
+    <h1>{{ ticket.subject or "(no subject)" }}</h1>
+    <p class="muted">
+      {{ ticket.customer_name or "Anonymous" }}
+      {% if ticket.customer_email %}· {{ ticket.customer_email }}{% endif %}
+      · {{ ticket.created_at|datetime }}
+    </p>
+  </div>
+  <div class="badge-row">
+    <span class="badge {{ STATUS_CLASSES[ticket.status] }}">{{ ticket.status|status_label }}</span>
+    <span class="badge {{ PRIORITY_CLASSES.get(ticket.priority, 'badge-neutral') }}">{{ ticket.priority }}</span>
+    <span class="badge badge-neutral">{{ ticket.category|category_label }}</span>
+  </div>
+</header>
+
+<div class="detail-grid">
+  <section class="panel">
+    <div class="panel-header">
+      <h2>Conversation</h2>
+      <span class="muted">{{ ticket.messages|length }} message{% if ticket.messages|length != 1 %}s{% endif %}</span>
+    </div>
+
+    <div class="timeline">
+      {% for message in ticket.messages %}
+        <article class="message message-{{ message.direction }}">
+          <div class="message-meta">
+            <span class="message-author">
+              {% if message.author == "bot" %}Auto-reply bot
+              {% elif message.author == "agent" %}Agent
+              {% else %}Customer{% endif %}
+            </span>
+            <span class="muted">{{ message.created_at|datetime }}</span>
+          </div>
+          <div class="message-body">{{ message.body }}</div>
+        </article>
+      {% endfor %}
+    </div>
+
+    {% if ticket.escalation_reasons %}
+      <div class="callout callout-warning">
+        <strong>Escalated because:</strong>
+        <span class="reason-list">
+          {% for reason in ticket.escalation_reasons %}<code>{{ reason }}</code>{% endfor %}
+        </span>
+      </div>
+    {% endif %}
+
+    <form method="post" action="/ui/tickets/{{ ticket.public_id }}/reply" class="stack reply-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>
+        <span>Reply to customer</span>
+        <textarea name="body" rows="5" placeholder="Write a helpful reply…" required></textarea>
+      </label>
+      <div class="form-row">
+        <label class="checkbox">
+          <input type="checkbox" name="close_after" value="1">
+          Close ticket after sending
+        </label>
+        <button class="button button-primary" type="submit">Send reply</button>
+      </div>
+    </form>
+  </section>
+
+  <aside class="detail-sidebar">
+    <section class="panel">
+      <h2>Classification</h2>
+      {% if ticket.classification %}
+        {% set cls = ticket.classification %}
+        <dl class="kv">
+          <dt>Category</dt><dd>{{ cls.category|category_label }}</dd>
+          <dt>Confidence</dt><dd>{{ "%.0f"|format(cls.confidence * 100) }}%</dd>
+          <dt>Urgency</dt><dd>{{ cls.urgency }}</dd>
+          <dt>Sentiment</dt><dd>{{ cls.sentiment }}</dd>
+          <dt>Model</dt><dd><code>{{ cls.model }}</code></dd>
+          <dt>Latency</dt><dd>{{ cls.latency_ms }} ms</dd>
+          {% if cls.order_id %}<dt>Order ID</dt><dd>{{ cls.order_id }}</dd>{% endif %}
+        </dl>
+        {% if cls.reasons %}
+          <p class="muted">Policy reasons</p>
+          <div class="reason-list">
+            {% for reason in cls.reasons %}<code>{{ reason }}</code>{% endfor %}
+          </div>
+        {% endif %}
+      {% else %}
+        <p class="muted">No classification recorded.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2>Update ticket</h2>
+      <form method="post" action="/ui/tickets/{{ ticket.public_id }}/status" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>
+          <span>Status</span>
+          <select name="status">
+            {% for value in TICKET_STATUSES %}
+              <option value="{{ value }}" {% if ticket.status == value %}selected{% endif %}>{{ STATUS_LABELS[value] }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          <span>Category</span>
+          <select name="category">
+            {% for value in CATEGORIES %}
+              <option value="{{ value }}" {% if ticket.category == value %}selected{% endif %}>{{ CATEGORY_LABELS[value] }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          <span>Priority</span>
+          <select name="priority">
+            {% for value in PRIORITIES %}
+              <option value="{{ value }}" {% if ticket.priority == value %}selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button class="button button-secondary" type="submit">Save changes</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Deliveries</h2>
+      {% if deliveries %}
+        <ul class="delivery-list">
+          {% for delivery in deliveries %}
+            <li>
+              <span class="badge {% if delivery.status == 'delivered' %}badge-success{% elif delivery.status == 'dead_letter' %}badge-danger{% else %}badge-neutral{% endif %}">
+                {{ delivery.status }}
+              </span>
+              <span class="muted">{{ delivery.kind }} · {{ delivery.attempts }}/{{ delivery.max_attempts }} attempts</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">No outbound webhooks configured for this ticket.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

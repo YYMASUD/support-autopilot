@@ -71,6 +71,20 @@ class DeliveryService:
             "created_at": ticket.created_at.isoformat(),
         }
 
+    @staticmethod
+    def agent_reply_payload(ticket: Ticket, body: str, author: str) -> dict:
+        return {
+            "type": "agent_reply",
+            "ticket_id": ticket.public_id,
+            "channel": ticket.channel,
+            "to": {"email": ticket.customer_email, "name": ticket.customer_name},
+            "subject": ticket.subject,
+            "body": body,
+            "author": author,
+            "category": ticket.category,
+            "created_at": utcnow().isoformat(),
+        }
+
     # --- enqueue --------------------------------------------------------------
     def enqueue_reply(self, session: Session, ticket: Ticket, body: str) -> OutboundDelivery | None:
         return self._enqueue(
@@ -88,6 +102,17 @@ class DeliveryService:
             kind="escalation",
             url=self.settings.escalation_webhook_url,
             payload=self.escalation_payload(ticket),
+        )
+
+    def enqueue_agent_reply(
+        self, session: Session, ticket: Ticket, body: str, author: str
+    ) -> OutboundDelivery | None:
+        return self._enqueue(
+            session,
+            ticket,
+            kind="agent_reply",
+            url=self.settings.outbound_webhook_url,
+            payload=self.agent_reply_payload(ticket, body, author),
         )
 
     def _enqueue(

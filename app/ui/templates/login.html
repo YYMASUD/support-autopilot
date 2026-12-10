@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Support Autopilot</title>
+  <link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body class="auth-body">
+  <main class="auth-card">
+    <div class="brand brand-auth">
+      <span class="brand-mark">SA</span>
+      <span class="brand-text">Support<br>Autopilot</span>
+    </div>
+    <h1>Agent sign in</h1>
+    <p class="muted">Triage escalations, reply to customers, and edit auto-replies.</p>
+
+    {% if error %}
+      <div class="flash flash-error">{{ error }}</div>
+    {% endif %}
+
+    {% if not users_exist %}
+      <div class="callout">
+        <strong>No users yet.</strong>
+        Create the first owner from a terminal:
+        <code>python -m app.cli create-user --email you@example.com --role owner</code>
+      </div>
+    {% endif %}
+
+    <form method="post" action="/ui/login" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ next }}">
+
+      <label>
+        Email
+        <input type="email" name="email" value="{{ email or '' }}" autocomplete="username" required autofocus>
+      </label>
+      <label>
+        Password
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button class="button button-primary" type="submit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -11,3 +11,4 @@ htmlcov
 .git
 .github
 tests
+.env

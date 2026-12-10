@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Settings · Support Autopilot{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="eyebrow">Configuration</p>
+    <h1>Settings</h1>
+    <p class="muted">Environment-driven configuration. Change values in <code>.env</code> and restart.</p>
+  </div>
+</header>
+
+<div class="settings-grid">
+  <section class="panel">
+    <h2>Runtime</h2>
+    <dl class="kv">
+      <dt>Provider</dt><dd><code>{{ settings.provider }}</code></dd>
+      {% if settings.provider == "openai" %}
+        <dt>Model</dt><dd><code>{{ settings.llm_model }}</code></dd>
+        <dt>LLM endpoint</dt><dd><code>{{ settings.llm_base_url }}</code></dd>
+      {% endif %}
+      <dt>Database</dt><dd>{{ db_label }}</dd>
+      <dt>Confidence floor</dt><dd>{{ settings.confidence_threshold }}</dd>
+      <dt>Negative sentiment floor</dt><dd>{{ settings.negative_sentiment_threshold }}</dd>
+      <dt>Max message chars</dt><dd>{{ settings.max_message_chars }}</dd>
+      <dt>Repeat contact limit</dt><dd>{{ settings.repeat_contact_limit }} / {{ settings.repeat_contact_window_hours }}h</dd>
+      <dt>Webhook rate limit</dt><dd>{{ settings.rate_limit_per_minute }}/min</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Integrations</h2>
+    <dl class="kv">
+      <dt>Admin API key</dt><dd>{% if settings.admin_api_key %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-danger">missing</span>{% endif %}</dd>
+      <dt>Inbound webhook secret</dt><dd>{% if settings.webhook_secret %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">open</span>{% endif %}</dd>
+      <dt>Outbound reply URL</dt><dd>{% if settings.outbound_webhook_url %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
+      <dt>Escalation URL</dt><dd>{% if settings.escalation_webhook_url %}<span class="badge badge-success">set</span>{% else %}<span class="badge badge-muted">off</span>{% endif %}</dd>
+      <dt>Delivery worker</dt><dd>{% if settings.delivery_worker_enabled %}enabled{% else %}disabled{% endif %}</dd>
+      <dt>Secure session cookie</dt><dd>{% if settings.session_https_only %}enabled{% else %}disabled (set SESSION_HTTPS_ONLY=true in production){% endif %}</dd>
+      <dt>Live deliveries</dt><dd>{{ stats.deliveries.get("pending", 0) }} pending · {{ stats.deliveries.get("dead_letter", 0) }} dead-letter</dd>
+    </dl>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Team</h2>
+    <span class="muted">{{ users|length }} user{% if users|length != 1 %}s{% endif %}</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Email</th><th>Role</th><th>Last login</th></tr>
+      </thead>
+      <tbody>
+        {% for member in users %}
+          <tr>
+            <td>{{ member.name }}</td>
+            <td>{{ member.email }}</td>
+            <td><span class="badge badge-neutral">{{ member.role }}</span></td>
+            <td class="muted">{{ member.last_login_at|datetime }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if current_user.role == "owner" %}
+    <h3 class="subheading">Add a teammate</h3>
+    <form method="post" action="/ui/settings/users" class="stack narrow-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="form-grid">
+        <label><span>Name</span><input type="text" name="name" required></label>
+        <label><span>Email</span><input type="email" name="email" required></label>
+        <label><span>Password</span><input type="password" name="password" minlength="8" required></label>
+        <label>
+          <span>Role</span>
+          <select name="role">
+            <option value="agent">Agent</option>
+            <option value="owner">Owner</option>
+          </select>
+        </label>
+      </div>
+      <button class="button button-secondary" type="submit">Create user</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

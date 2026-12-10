@@ -169,6 +169,39 @@ def test_dead_letter_after_max_attempts(settings):
     asyncio.run(client.aclose())
 
 
+def test_agent_reply_is_delivered(settings):
+    received: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        received.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    app, client = configure(settings, handler)
+    with TestClient(app) as http:
+        ticket = send(
+            http,
+            "I was charged twice, this is urgent.",
+            customer_email="agentreply@example.com",
+        ).json()["ticket"]
+        received.clear()
+
+        reply = http.post(
+            f"/tickets/{ticket['public_id']}/reply",
+            json={"body": "We have refunded the duplicate charge."},
+            headers={"X-API-Key": "test-admin-key"},
+        )
+        assert reply.status_code == 200
+
+    asyncio.run(client.aclose())
+
+    assert len(received) == 1
+    payload = received[0]
+    assert payload["type"] == "agent_reply"
+    assert payload["author"] == "agent"
+    assert payload["body"] == "We have refunded the duplicate charge."
+    assert payload["ticket_id"] == ticket["public_id"]
+
+
 def test_no_webhooks_when_unconfigured(settings):
     # Default settings have no webhook URLs; this asserts the no-op path is safe.
     app = create_app(settings)

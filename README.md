@@ -49,6 +49,8 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Editable canned replies** — stored in the database with `{{placeholders}}`.
 - **Idempotent ingestion** — `X-Idempotency-Key` or content hashing prevents
   double replies.
+- **Agent inbox UI** — server-rendered dashboard, ticket triage, replies, and
+  template editing with login, sessions, and CSRF protection.
 - **Human queue API** — list escalated tickets, read the history, reply, close.
 - **Outbound delivery webhooks** — forward sent replies to your email/chat sender,
   and post escalations to Slack, a queue, or an on-call tool.
@@ -59,7 +61,7 @@ model-generated prose.** The model cannot invent a refund policy.
 - **Abuse controls** — per-IP rate limit, request-size cap, security headers.
 - **PII-aware logging** — emails, phone numbers, and card-like numbers are redacted.
 - **SQLite by default, Postgres-ready** — one `DATABASE_URL` change.
-- **Docker + CI included**, 78 tests, ~94% coverage, SQLite and Postgres checks.
+- **Docker + CI included**, 97 tests, ~90% coverage, SQLite and Postgres checks.
 
 ---
 
@@ -74,7 +76,14 @@ cp .env.example .env
 .venv/bin/uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000/docs> for the interactive API.
+Create the first inbox user:
+
+```bash
+.venv/bin/python -m app.cli create-user --email you@example.com --role owner
+```
+
+Open <http://127.0.0.1:8000/ui> for the agent inbox, or
+<http://127.0.0.1:8000/docs> for the interactive API.
 
 ### Send a message the bot can handle
 
@@ -114,6 +123,27 @@ Expect `"status": "needs_human"`, `"priority": "high"`, and reasons such as
 Runs several sample messages through an isolated in-memory database and prints
 the decision, reasons, and reply for each.
 
+### Agent inbox
+
+`/ui` is a server-rendered inbox built with Jinja2 and progressive HTMX:
+
+- **Dashboard** — human queue, auto-reply rate, 24-hour volume, delivery health.
+- **Tickets** — search across subject/customer/message, filter by status,
+  category, and priority, paginate.
+- **Ticket detail** — full timeline, classification confidence and policy
+  reasons, delivery attempts, agent reply, close-after-reply, status editing.
+- **Reply templates** — edit copy and auto-send switches without a redeploy.
+- **Settings** — runtime config, integration status, team list, owner-only
+  user creation.
+
+Auth is cookie-session based (signed, `HttpOnly`, `SameSite=Lax`), passwords use
+PBKDF2-SHA256, and every mutation checks a CSRF token. Set `SESSION_SECRET` and
+`SESSION_HTTPS_ONLY=true` in production.
+
+For first boot via environment, set `BOOTSTRAP_ADMIN_EMAIL` and
+`BOOTSTRAP_ADMIN_PASSWORD`; an owner is created only when no users exist. Remove
+those variables after the account is created.
+
 ---
 
 ## API
@@ -135,6 +165,7 @@ Webhook requests require `X-Webhook-Secret` when `WEBHOOK_SECRET` is configured.
 | `POST` | `/deliveries/{id}/retry` | Retry a failed delivery |
 | `GET` | `/health` | Database + provider health |
 | `GET` | `/metrics` | Prometheus-style counters and gauges |
+| `GET` | `/ui` | Agent inbox (session auth) |
 | `GET` | `/docs` | OpenAPI UI |
 
 ### Inbound payload
@@ -268,6 +299,11 @@ All settings are environment variables (see `.env.example`).
 | `WEBHOOK_SECRET` | — | Protects the inbound webhook |
 | `RATE_LIMIT_PER_MINUTE` | `120` | Per-IP webhook limit; `0` disables |
 | `MAX_REQUEST_BYTES` | `1048576` | Hard request body cap |
+| `SESSION_SECRET` | derived | Signing key for inbox cookies |
+| `SESSION_HTTPS_ONLY` | `false` | Mark session cookie `Secure` |
+| `SESSION_MAX_AGE_SECONDS` | `28800` | Inbox session lifetime |
+| `BOOTSTRAP_ADMIN_EMAIL` | — | First-boot owner email |
+| `BOOTSTRAP_ADMIN_PASSWORD` | — | First-boot owner password |
 | `OUTBOUND_WEBHOOK_URL` | — | POST every auto-reply for delivery |
 | `ESCALATION_WEBHOOK_URL` | — | POST every escalated ticket |
 | `OUTBOUND_WEBHOOK_SECRET` | — | Sent as `X-Support-Secret` / HMAC key |
@@ -334,6 +370,10 @@ customer details to the escalation URL:
 Both calls carry `X-Support-Secret` when `OUTBOUND_WEBHOOK_SECRET` is set, plus
 `X-Support-Signature: sha256=<hmac>` over the raw request body.
 
+Agent replies sent through the API or inbox use the same outbound URL with
+`"type": "agent_reply"` and an `"author"` field, so one sender integration can
+handle both automated and human messages.
+
 Delivery is durable: a row is written to `outbound_deliveries` in the **same
 transaction** as the ticket, then attempted immediately. Failed attempts retry
 with exponential backoff and move to `dead_letter` after
@@ -391,9 +431,12 @@ rather than sending a half-filled message.
 ```
 
 The suite covers the decision table, renderer, heuristic classifier, LLM
-provider (mocked HTTP), and the full HTTP flow: auto-reply, escalation,
-idempotency, auth, human replies, template editing, stats, and fail-closed
-behavior. No network or API key is required.
+provider (mocked HTTP), evaluation metrics, durable delivery retries, rate
+limiting, request limits, inbox authentication/CSRF/XSS, and the full HTTP flow:
+auto-reply, escalation, idempotency, auth, human replies, template editing,
+stats, and fail-closed behavior. No network or API key is required. CI
+additionally applies the Alembic migration and runs an end-to-end test against
+PostgreSQL.
 
 ```bash
 .venv/bin/ruff check app tests
@@ -436,7 +479,9 @@ docker compose up --build
 ```
 
 The compose file mounts a named volume at `/data` for SQLite persistence and
-reads `ADMIN_API_KEY` / `WEBHOOK_SECRET` from the environment.
+reads `ADMIN_API_KEY`, `WEBHOOK_SECRET`, `SESSION_SECRET`, and the optional
+`BOOTSTRAP_ADMIN_*` variables from the environment. Migrations run automatically
+before the server starts.
 
 ---
 
@@ -461,12 +506,16 @@ app/
     pipeline.py      normalize → classify → decide → persist
     delivery.py      durable outbound outbox + retries + HMAC
     evaluation.py    golden-set metrics
+    reporting.py     dashboard and stats queries
+    users.py         accounts, password auth, bootstrap
     seed.py          default canned replies
     serializers.py   API projections
+  ui/                Jinja2 inbox, routes, templates, static assets
   api/               webhook, tickets, replies, deliveries, stats
+  cli.py             create-user / list-users commands
   migrations/        Alembic schema history
   evals/             golden dataset
-tests/               78 tests, ~94% coverage
+tests/               97 tests, ~90% coverage
 scripts/demo.py      offline demo
 ```
 
@@ -492,7 +541,6 @@ scripts/demo.py      offline demo
 
 - Email/IMAP poller and Gmail adapter
 - Slack/Telegram alerts for escalations
-- Minimal agent inbox UI
 - Postgres + background queue (Redis/RQ)
 - Multilingual replies and language-aware templates
 - Learning from human corrections

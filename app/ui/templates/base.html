@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Support Autopilot{% endblock %}</title>
+  <link rel="stylesheet" href="/ui/static/style.css">
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/ui">
+        <span class="brand-mark">SA</span>
+        <span class="brand-text">Support<br>Autopilot</span>
+      </a>
+
+      <nav class="nav">
+        <a class="nav-link {% if nav_path == '/ui' %}active{% endif %}" href="/ui">
+          <span class="nav-icon">▦</span> Dashboard
+        </a>
+        <a class="nav-link {% if nav_path.startswith('/ui/tickets') %}active{% endif %}" href="/ui/tickets">
+          <span class="nav-icon">✉</span> Tickets
+        </a>
+        <a class="nav-link {% if nav_path.startswith('/ui/replies') %}active{% endif %}" href="/ui/replies">
+          <span class="nav-icon">✎</span> Replies
+        </a>
+        <a class="nav-link {% if nav_path.startswith('/ui/settings') %}active{% endif %}" href="/ui/settings">
+          <span class="nav-icon">⚙</span> Settings
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        {% if current_user %}
+          <div class="user-chip">
+            <span class="avatar">{{ current_user.name[:1]|upper }}</span>
+            <span>
+              <strong>{{ current_user.name }}</strong>
+              <small>{{ current_user.role }}</small>
+            </span>
+          </div>
+          <form method="post" action="/ui/logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="link-button" type="submit">Sign out</button>
+          </form>
+        {% endif %}
+        <span class="version">v{{ version }}</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      {% for item in flashes %}
+        <div class="flash flash-{{ item.level }}">{{ item.message }}</div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

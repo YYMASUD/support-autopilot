@@ -18,6 +18,9 @@ def settings(tmp_path) -> Settings:
         admin_api_key=ADMIN_KEY,
         log_level="WARNING",
         delivery_worker_enabled=False,
+        session_secret="test-session-secret",
+        bootstrap_admin_email="owner@example.com",
+        bootstrap_admin_password="test-password",
     )
 
 
